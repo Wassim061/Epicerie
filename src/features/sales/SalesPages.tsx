@@ -1,0 +1,140 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { lazy, Suspense, useRef, useState } from 'react'
+import type { EpicerieDB } from '../../db/db'
+import { Flip, gsap, useGSAP } from '../../app/gsap'
+import Button from '../../components/ui/Button'
+import { formatMoney, parseMoney, parseQuantity, toInput } from '../../lib/money'
+import { saveSale, subtotal } from './actions'
+
+const BarcodeScanner = lazy(() => import('../products/BarcodeScanner'))
+
+const box = 'min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3'
+const card = 'rounded-2xl bg-white p-3 shadow-sm'
+
+export function SalePage({ db }: { db: EpicerieDB }) {
+  const products = useLiveQuery(() => db.products.filter((p) => !p.deleted_at).toArray(), [db]) ?? []
+  const [search, setSearch] = useState('')
+  const [cart, setCart] = useState<Record<string, string>>({})
+  const [discount, setDiscount] = useState('')
+  const [received, setReceived] = useState('')
+  const [method, setMethod] = useState('Espèces')
+  const [error, setError] = useState('')
+  const [done, setDone] = useState('')
+  const [scanning, setScanning] = useState(false)
+  const saleId = useRef(crypto.randomUUID())
+
+  const root = useRef<HTMLDivElement>(null)
+  const flip = useRef<ReturnType<typeof Flip.getState> | null>(null)
+
+  // Mémorise les positions avant de modifier le panier, pour que Flip anime le déplacement.
+  function updateCart(update: (c: Record<string, string>) => Record<string, string>) {
+    const items = root.current?.querySelectorAll('[data-flip-id]')
+    if (items && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) flip.current = Flip.getState(items)
+    setCart(update)
+  }
+
+  const add = (id: string) => updateCart((c) => ({ ...c, [id]: toInput((parseQuantity(c[id] ?? '0') ?? 0) + 1) }))
+
+  useGSAP(() => {
+    if (!flip.current || !root.current) return
+    Flip.from(flip.current, {
+      targets: root.current.querySelectorAll('[data-flip-id]'),
+      duration: 0.25,
+      onEnter: (els) => gsap.fromTo(els, { autoAlpha: 0, scale: 0.95 }, { autoAlpha: 1, scale: 1, duration: 0.25 }),
+    })
+    flip.current = null
+  }, { dependencies: [Object.keys(cart).join()], scope: root })
+
+  const q = search.trim().toLowerCase()
+  const found = q ? products.filter((p) => p.name.toLowerCase().includes(q) || p.barcode === q).slice(0, 8) : []
+  const lines = Object.entries(cart).map(([id, text]) => ({ product: products.find((p) => p.id === id), id, text, quantity: parseQuantity(text) ?? 0 }))
+  const reduction = discount ? (parseMoney(discount) ?? -1) : 0
+  const total = lines.reduce((s, l) => s + subtotal(l.quantity, l.product?.sale_price ?? 0), 0) - Math.max(reduction, 0)
+  const paid = parseMoney(received) ?? 0
+
+  function scanned(code: string) {
+    setScanning(false)
+    setDone('')
+    const p = products.find((x) => x.barcode === code)
+    if (!p) return setError(`Aucun produit avec le code-barres ${code}.`)
+    if (p.quantity <= 0) return setError(`Rupture de stock : ${p.name}`)
+    setError('')
+    add(p.id)
+  }
+
+  async function validate() {
+    setError('')
+    try {
+      const sale = await saveSale(db, saleId.current, lines.map((l) => ({ product_id: l.id, quantity: l.quantity })), reduction, method, received.trim() ? paid : total)
+      saleId.current = crypto.randomUUID()
+      setCart({}); setDiscount(''); setReceived(''); setSearch('')
+      setDone(`Vente enregistrée : ${formatMoney(sale.total)}${method === 'Espèces' ? ` · Monnaie : ${formatMoney(sale.paid - sale.total)}` : ''}`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Enregistrement impossible.')
+    }
+  }
+
+  return (
+    <div ref={root} className="space-y-3">
+      {done && !lines.length && <p role="status" className="rounded-xl bg-emerald-100 p-4 font-semibold text-emerald-900">✓ {done}</p>}
+      <div className="flex gap-2">
+        <input type="search" aria-label="Rechercher" placeholder="Nom ou code-barres" className={`${box} min-w-0 flex-1`} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Button onClick={() => setScanning(true)}>Scanner</Button>
+      </div>
+      {scanning && (
+        <Suspense fallback={null}>
+          <BarcodeScanner onClose={() => setScanning(false)} onDetected={scanned} />
+        </Suspense>
+      )}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {found.map((p) => (
+          <button type="button" key={p.id} disabled={p.quantity <= 0} onClick={() => { add(p.id); setSearch(''); setDone('') }}
+            className="flex min-h-28 flex-col justify-between rounded-2xl bg-white p-3 text-left shadow-sm transition active:scale-95 disabled:opacity-50">
+            <span className="line-clamp-2 font-semibold">{p.name}</span>
+            <span className="text-xs text-slate-500">{p.quantity <= 0 ? 'Rupture' : `Stock ${toInput(p.quantity)}`}</span>
+            <span className="font-bold text-emerald-800">{formatMoney(p.sale_price)}</span>
+          </button>
+        ))}
+      </div>
+
+      {!lines.length && <p className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-slate-500">Panier vide. Scannez ou cherchez un produit.</p>}
+
+      {lines.map((l) => (
+        <div key={l.id} data-flip-id={l.id} className={card}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="min-w-0 truncate font-semibold">{l.product?.name}</span>
+            <button type="button" aria-label="Retirer" className="h-11 w-11 shrink-0 rounded-lg text-red-700 hover:bg-red-50"
+              onClick={() => updateCart((c) => Object.fromEntries(Object.entries(c).filter(([id]) => id !== l.id)))}>✕</button>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" aria-label="Diminuer" className="w-12" disabled={l.quantity <= 1}
+              onClick={() => setCart({ ...cart, [l.id]: toInput(l.quantity - 1) })}>−</Button>
+            <input aria-label="Quantité" inputMode="decimal" className="min-h-12 w-16 rounded-xl border border-slate-300 text-center" value={l.text} onChange={(e) => setCart({ ...cart, [l.id]: e.target.value })} />
+            <Button variant="secondary" aria-label="Augmenter" className="w-12" onClick={() => add(l.id)}>+</Button>
+            <span className="flex-1 text-right font-bold">{formatMoney(subtotal(l.quantity, l.product?.sale_price ?? 0))}</span>
+          </div>
+        </div>
+      ))}
+
+      {lines.length > 0 && (
+        <div data-flip-id="payment" className={`${card} space-y-3`}>
+          <div className="grid grid-cols-2 gap-2">
+            {['Espèces', 'Carte'].map((m) => (
+              <Button key={m} variant={method === m ? 'primary' : 'secondary'} aria-pressed={method === m} onClick={() => setMethod(m)}>{m}</Button>
+            ))}
+          </div>
+          <input aria-label="Remise" inputMode="decimal" placeholder="Remise (DA) - facultatif" className={box} value={discount} onChange={(e) => setDiscount(e.target.value)} />
+          {method === 'Espèces' && <input aria-label="Montant reçu" inputMode="decimal" placeholder="Montant reçu (DA) - facultatif" className={box} value={received} onChange={(e) => setReceived(e.target.value)} />}
+          {method === 'Espèces' && received && paid >= total && <p className="text-lg font-semibold">Monnaie : {formatMoney(paid - total)}</p>}
+        </div>
+      )}
+
+      {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">{error}</p>}
+
+      <div className="sticky bottom-20 space-y-2 rounded-2xl bg-slate-900 p-3 text-white shadow-lg md:bottom-3">
+        <p className="flex items-baseline justify-between"><span>Total</span><span className="text-2xl font-bold">{formatMoney(total)}</span></p>
+        <Button className="w-full" disabled={!lines.length} onClick={() => void validate()}>Valider la vente</Button>
+      </div>
+    </div>
+  )
+}

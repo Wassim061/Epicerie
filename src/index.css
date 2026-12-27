@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+/* Thème « marché frais » : redéfinit les couleurs utilisées par tous les écrans. */
+@theme {
+  --font-sans: "Segoe UI", Roboto, system-ui, sans-serif;
+  --color-emerald-50: #eef8f1;
+  --color-emerald-100: #d8f0df;
+  --color-emerald-700: #15713f;
+  --color-emerald-800: #105a32;
+  --color-emerald-900: #0c3f24;
+  --color-slate-50: #f7f6f1;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.25rem;
+  --shadow-sm: 0 1px 2px rgb(16 40 24 / 0.06), 0 4px 14px rgb(16 40 24 / 0.06);
+}
+
+@layer base {
+  body { @apply bg-slate-50 text-slate-900 antialiased; }
+  button, select { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  input, select, textarea { @apply bg-white; }
+  :focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+}
