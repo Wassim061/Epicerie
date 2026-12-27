@@ -6,7 +6,7 @@ export interface Line { product_id: string; quantity: number }
 export const subtotal = (quantity: number, price: number) => Math.round(quantity * price)
 
 /** Vente, stock et file d'attente dans une seule transaction. Le même id n'est enregistré qu'une fois. */
-export async function saveSale(db: EpicerieDB, id: string, lines: Line[], discount: number, method: string, received: number): Promise<Sale> {
+export async function saveSale(db: EpicerieDB, id: string, lines: Line[], discount: number, method: string, received: number, customerId: string | null = null): Promise<Sale> {
   return db.transaction('rw', db.products, db.sales, db.outbox, db.movements, db.lots, async () => {
     const existing = await db.sales.get(id)
     if (existing) return existing
@@ -23,17 +23,18 @@ export async function saveSale(db: EpicerieDB, id: string, lines: Line[], discou
     }
     const total = items.reduce((s, i) => s + subtotal(i.quantity, i.unit_price), 0) - discount
     if (discount < 0 || total < 0) throw new Error('Remise invalide.')
-    const paid = method === 'Espèces' ? received : total
-    if (paid < total) throw new Error('Montant reçu insuffisant.')
+    if (method === 'Crédit' && !customerId) throw new Error('Choisissez le client.')
+    const paid = method === 'Espèces' ? received : method === 'Crédit' ? 0 : total
+    if (method !== 'Crédit' && paid < total) throw new Error('Montant reçu insuffisant.')
     const at = new Date()
     const sale: Sale = {
-      id, total, discount, paid, payment_method: method, sold_at: at.toISOString(), sale_items: items,
+      id, customer_id: customerId, total, discount, paid, payment_method: method, sold_at: at.toISOString(), sale_items: items,
       invoice_number: `F-${at.toISOString().slice(0, 10).replaceAll('-', '')}-${id.slice(0, 8).toUpperCase()}`,
     }
     await db.sales.add(sale)
     await db.movements.bulkAdd(items.map((i) => ({ id: i.id, product_id: i.product_id, type: 'sale', quantity: -i.quantity, unit_cost: i.unit_cost, reason: null, occurred_at: sale.sold_at })))
     await db.outbox.add({ op_id: crypto.randomUUID(), type: 'create_sale', error: null,
-      payload: { id, invoice_number: sale.invoice_number, at: sale.sold_at, items, discount, payment_method: method, paid } })
+      payload: { id, invoice_number: sale.invoice_number, at: sale.sold_at, items, discount, payment_method: method, paid, customer_id: customerId } })
     return sale
   })
 }

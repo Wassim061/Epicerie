@@ -23,6 +23,9 @@ export function SalePage({ db }: { db: EpicerieDB }) {
   const [scanning, setScanning] = useState(false)
   const saleId = useRef(crypto.randomUUID())
 
+  const customers = useLiveQuery(() => db.customers.filter((c) => !c.deleted_at).toArray(), [db]) ?? []
+  const [customer, setCustomer] = useState('')
+  const [scanInfo, setScanInfo] = useState('')
   const root = useRef<HTMLDivElement>(null)
   const flip = useRef<ReturnType<typeof Flip.getState> | null>(null)
 
@@ -53,21 +56,21 @@ export function SalePage({ db }: { db: EpicerieDB }) {
   const paid = parseMoney(received) ?? 0
 
   function scanned(code: string) {
-    setScanning(false)
     setDone('')
     const p = products.find((x) => x.barcode === code)
-    if (!p) return setError(`Aucun produit avec le code-barres ${code}.`)
-    if (p.quantity <= 0) return setError(`Rupture de stock : ${p.name}`)
+    if (!p) return setScanInfo(`Code inconnu : ${code}`)
+    if (p.quantity <= 0) return setScanInfo(`Rupture de stock : ${p.name}`)
     setError('')
     add(p.id)
+    setScanInfo(`✓ ${p.name} ajouté au panier`)
   }
 
   async function validate() {
     setError('')
     try {
-      const sale = await saveSale(db, saleId.current, lines.map((l) => ({ product_id: l.id, quantity: l.quantity })), reduction, method, received.trim() ? paid : total)
+      const sale = await saveSale(db, saleId.current, lines.map((l) => ({ product_id: l.id, quantity: l.quantity })), reduction, method, received.trim() ? paid : total, method === 'Crédit' ? customer : null)
       saleId.current = crypto.randomUUID()
-      setCart({}); setDiscount(''); setReceived(''); setSearch('')
+      setCart({}); setCustomer(''); setMethod('Espèces'); setDiscount(''); setReceived(''); setSearch('')
       setDone(`Vente enregistrée : ${formatMoney(sale.total)}${method === 'Espèces' ? ` · Monnaie : ${formatMoney(sale.paid - sale.total)}` : ''}`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Enregistrement impossible.')
@@ -79,11 +82,11 @@ export function SalePage({ db }: { db: EpicerieDB }) {
       {done && !lines.length && <p role="status" className="rounded-xl bg-emerald-100 p-4 font-semibold text-emerald-900">✓ {done}</p>}
       <div className="flex gap-2">
         <input type="search" aria-label="Rechercher" placeholder="Nom ou code-barres" className={`${box} min-w-0 flex-1`} value={search} onChange={(e) => setSearch(e.target.value)} />
-        <Button onClick={() => setScanning(true)}>Scanner</Button>
+        <Button onClick={() => { setScanInfo(''); setScanning(true) }}>Scanner</Button>
       </div>
       {scanning && (
         <Suspense fallback={null}>
-          <BarcodeScanner onClose={() => setScanning(false)} onDetected={scanned} />
+          <BarcodeScanner onClose={() => setScanning(false)} onDetected={scanned} continuous status={scanInfo} />
         </Suspense>
       )}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -118,11 +121,17 @@ export function SalePage({ db }: { db: EpicerieDB }) {
 
       {lines.length > 0 && (
         <div data-flip-id="payment" className={`${card} space-y-3`}>
-          <div className="grid grid-cols-2 gap-2">
-            {['Espèces', 'Carte'].map((m) => (
+          <div className="grid grid-cols-3 gap-2">
+            {['Espèces', 'Carte', 'Crédit'].map((m) => (
               <Button key={m} variant={method === m ? 'primary' : 'secondary'} aria-pressed={method === m} onClick={() => setMethod(m)}>{m}</Button>
             ))}
           </div>
+          {method === 'Crédit' && (
+            <select aria-label="Client" className={box} value={customer} onChange={(e) => setCustomer(e.target.value)}>
+              <option value="">{customers.length ? 'Choisir le client' : 'Ajoutez d’abord un client dans Crédit'}</option>
+              {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          )}
           <input aria-label="Remise" inputMode="decimal" placeholder="Remise (DA) - facultatif" className={box} value={discount} onChange={(e) => setDiscount(e.target.value)} />
           {method === 'Espèces' && <input aria-label="Montant reçu" inputMode="decimal" placeholder="Montant reçu (DA) - facultatif" className={box} value={received} onChange={(e) => setReceived(e.target.value)} />}
           {method === 'Espèces' && received && paid >= total && <p className="text-lg font-semibold">Monnaie : {formatMoney(paid - total)}</p>}

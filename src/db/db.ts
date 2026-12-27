@@ -20,6 +20,7 @@ export interface Product {
 
 export interface SaleItem { id: string; product_id: string; product_name: string; quantity: number; unit_price: number; unit_cost: number }
 export interface Contact { id: string; name: string; phone: string | null; deleted_at: string | null }
+export interface Payment { id: string; customer_id: string; amount: number; paid_at: string }
 export interface Movement { id: string; product_id: string; type: string; quantity: number; reason: string | null; occurred_at: string; unit_cost?: number }
 export interface Lot { id: string; product_id: string; quantity_remaining: number; unit_cost: number; expiry_date: string | null }
 export interface Purchase { id: string; supplier_id: string | null; total: number; purchased_at: string; purchase_items: { product_id: string; quantity: number }[] }
@@ -44,6 +45,7 @@ export class EpicerieDB extends Dexie {
   movements!: EntityTable<Movement, 'id'>
   purchases!: EntityTable<Purchase, 'id'>
   lots!: EntityTable<Lot, 'id'>
+  payments!: EntityTable<Payment, 'id'>
   readonly userId: string
 
   constructor(userId: string, storeId: string) {
@@ -54,6 +56,7 @@ export class EpicerieDB extends Dexie {
     this.version(2).stores({ sales: 'id, sold_at' })
     this.version(3).stores({ suppliers: 'id', customers: 'id', movements: 'id, occurred_at', purchases: 'id' })
     this.version(4).stores({ lots: 'id' })
+    this.version(5).stores({ payments: 'id' })
   }
 }
 

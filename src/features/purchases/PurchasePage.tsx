@@ -10,8 +10,6 @@ const box = 'w-full rounded-xl border border-slate-300 bg-white px-3 py-3'
 
 export default function PurchasePage({ db }: { db: EpicerieDB }) {
   const products = useLiveQuery(() => db.products.filter((p) => !p.deleted_at).toArray(), [db]) ?? []
-  const suppliers = useLiveQuery(() => db.suppliers.filter((s) => !s.deleted_at).toArray(), [db]) ?? []
-  const [supplier, setSupplier] = useState('')
   const [lines, setLines] = useState<PurchaseLine[]>([])
   const [productId, setProductId] = useState('')
   const [quantity, setQuantity] = useState('')
@@ -47,9 +45,8 @@ export default function PurchasePage({ db }: { db: EpicerieDB }) {
 
   async function validate() {
     try {
-      await savePurchase(db, lines, supplier || null)
+      await savePurchase(db, lines, null)
       setLines([])
-      setSupplier('')
       setMessage('Livraison enregistrée.')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Enregistrement impossible.')
@@ -72,10 +69,6 @@ export default function PurchasePage({ db }: { db: EpicerieDB }) {
 
   return (
     <form onSubmit={addLine} className="space-y-3">
-      <select aria-label="Fournisseur" className={box} value={supplier} onChange={(e) => setSupplier(e.target.value)}>
-        <option value="">Sans fournisseur</option>
-        {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-      </select>
       <button type="button" className={`${box} font-semibold text-emerald-800`} onClick={() => setScanning(true)}>Scanner un code-barres</button>
       <select aria-label="Produit" className={box} value={productId} onChange={(e) => choose(products.find((p) => p.id === e.target.value))}>
         <option value="">Choisir un produit</option>
