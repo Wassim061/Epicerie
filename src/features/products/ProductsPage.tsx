@@ -1,9 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import type { EpicerieDB, Product } from '../../db/db'
 import Button from '../../components/ui/Button'
 import { formatMoney, toInput } from '../../lib/money'
 import ProductForm from './ProductForm'
+import { deleteProduct } from './actions'
+import { listCatalog, type CatalogItem } from './catalog'
+import { suggestPrice } from './estimate'
 
 const BarcodeScanner = lazy(() => import('./BarcodeScanner'))
 
@@ -13,27 +16,45 @@ export default function ProductsPage({ db }: { db: EpicerieDB }) {
   const all = useLiveQuery(() => db.products.toArray(), [db])
   const [search, setSearch] = useState('')
   const [scanning, setScanning] = useState(false)
-  const [editing, setEditing] = useState<{ product: Product | null; barcode: string } | null>(null)
+  const [editing, setEditing] = useState<{ product: Product | null; barcode: string; item?: CatalogItem } | null>(null)
+  const [catalog, setCatalog] = useState<CatalogItem[]>([])
+  const [page, setPage] = useState(0)
+  const [more, setMore] = useState(false)
+  const [catalogError, setCatalogError] = useState('')
+  const text = search.trim()
 
-  const categories = useLiveQuery(() => db.categories.filter((c) => !c.deleted_at).toArray(), [db]) ?? []
+  // Produits du catalogue pas encore dans le magasin : affichés avec un stock à 0.
+  useEffect(() => {
+    let active = true
+    const timer = setTimeout(() => {
+      listCatalog(text, page).then((list) => {
+        if (!active) return
+        setCatalog((old) => (page ? [...old, ...list] : list))
+        setMore(list.length === 30)
+        setCatalogError('')
+      }).catch((e: Error) => { if (active) setCatalogError(e.message) })
+    }, 300)
+    return () => { active = false; clearTimeout(timer) }
+  }, [text, page])
+
   const [category, setCategory] = useState('')
   const [sort, setSort] = useState('name')
 
   if (editing) {
-    return <ProductForm db={db} product={editing.product} initialBarcode={editing.barcode} onClose={() => setEditing(null)} />
+    return <ProductForm db={db} product={editing.product} initialBarcode={editing.barcode} initialItem={editing.item} onClose={() => setEditing(null)} />
   }
 
   const query = normalize(search.trim())
   const products = (all ?? [])
     .filter((p) => !p.deleted_at && (normalize(p.name).includes(query) || (p.barcode ?? '').includes(query)))
-    .filter((p) => !category || (category === 'low' ? p.quantity <= p.min_stock : p.category_id === category))
+    .filter((p) => !category || p.quantity <= p.min_stock)
     .sort((a, b) => sort === 'stock' ? a.quantity - b.quantity : sort === 'price' ? a.sale_price - b.sale_price : a.name.localeCompare(b.name, 'fr'))
 
   function scanned(code: string) {
     setScanning(false)
     const found = (all ?? []).find((p) => !p.deleted_at && p.barcode === code)
     if (found) setEditing({ product: found, barcode: code })
-    else setSearch(code)
+    else setEditing({ product: null, barcode: code })
   }
 
   const unknownBarcode = /^\d{6,}$/.test(search.trim()) && products.length === 0 ? search.trim() : ''
@@ -46,13 +67,13 @@ export default function ProductsPage({ db }: { db: EpicerieDB }) {
           aria-label="Rechercher un produit"
           placeholder="Nom ou code-barres"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => { setSearch(e.target.value); setPage(0); setCatalog([]) }}
           className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-3"
         />
         <Button variant="secondary" onClick={() => setScanning(true)}>Scanner</Button>
       </div>
       <div className="flex gap-2 overflow-x-auto pb-1">
-        {[{ id: '', name: 'Tous' }, { id: 'low', name: 'Stock faible' }, ...categories].map((c) => (
+        {[{ id: '', name: 'Tous' }, { id: 'low', name: 'Stock faible' }].map((c) => (
           <button key={c.id} type="button" aria-pressed={category === c.id} onClick={() => setCategory(c.id)}
             className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold ${category === c.id ? 'bg-emerald-700 text-white' : 'border border-slate-200 bg-white text-slate-700'}`}>
             {c.name}
@@ -84,9 +105,33 @@ export default function ProductsPage({ db }: { db: EpicerieDB }) {
               </span>
               <span className="shrink-0 font-semibold text-emerald-800">{formatMoney(p.sale_price)}</span>
             </button>
+            <div className="flex justify-end gap-4 px-4 text-sm">
+              <button type="button" className="py-2 text-emerald-800 underline" onClick={() => setEditing({ product: p, barcode: '' })}>Modifier</button>
+              <button type="button" className="py-2 text-red-700 underline" onClick={() => { if (window.confirm(`Supprimer « ${p.name} » ?`)) void deleteProduct(db, p.id) }}>Supprimer</button>
+            </div>
           </li>
         ))}
       </ul>
+
+      {!category && (
+        <>
+          <h2 className="pt-2 font-semibold">Catalogue (stock 0)</h2>
+          {catalogError && <p role="alert" className="text-sm text-red-700">{catalogError}</p>}
+          {!catalogError && !catalog.length && <p className="text-sm text-slate-600">Aucun résultat.</p>}
+          <ul className="space-y-2">
+            {catalog.filter((c) => !(all ?? []).some((p) => !p.deleted_at && p.barcode === c.code_barre)).map((c) => (
+              <li key={c.code_barre} className="flex items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-sm">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{c.designation}</span>
+                  <span className="block text-sm text-slate-600">Stock : 0 · {suggestPrice(c).sale} DA</span>
+                </span>
+                <button type="button" className="py-2 text-sm text-emerald-800 underline" onClick={() => setEditing({ product: null, barcode: c.code_barre, item: c })}>Modifier</button>
+              </li>
+            ))}
+          </ul>
+          {more && <Button variant="secondary" className="w-full" onClick={() => setPage(page + 1)}>Voir plus</Button>}
+        </>
+      )}
 
       {scanning && (
         <Suspense fallback={null}>

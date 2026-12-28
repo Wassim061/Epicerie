@@ -1,8 +1,9 @@
-import { useLiveQuery } from 'dexie-react-hooks'
-import { lazy, Suspense, useState, type FormEvent, type InputHTMLAttributes } from 'react'
+import { lazy, Suspense, useEffect, useState, type FormEvent, type InputHTMLAttributes } from 'react'
 import type { EpicerieDB, Product } from '../../db/db'
 import { parseMoney, parseQuantity, toInput } from '../../lib/money'
-import { addCategory, deleteProduct, saveProduct } from './actions'
+import { deleteProduct, saveProduct } from './actions'
+import { findInCatalog, searchCatalog, type CatalogItem } from './catalog'
+import { suggestPrice } from './estimate'
 import { declareLoss, type LossType } from '../stock/actions'
 
 const BarcodeScanner = lazy(() => import('./BarcodeScanner'))
@@ -22,17 +23,16 @@ interface Props {
   db: EpicerieDB
   product: Product | null
   initialBarcode: string
+  initialItem?: CatalogItem // choisi à la caisse dans le catalogue, ou nom tapé
   onClose: (savedId?: string) => void
 }
 
-export default function ProductForm({ db, product, initialBarcode, onClose }: Props) {
-  const categories = useLiveQuery(() => db.categories.toArray(), [db]) ?? []
-  const [name, setName] = useState(product?.name ?? '')
+export default function ProductForm({ db, product, initialBarcode, initialItem, onClose }: Props) {
+  const initial = initialItem ? suggestPrice(initialItem) : null
+  const [name, setName] = useState(product?.name ?? initialItem?.designation ?? '')
   const [barcode, setBarcode] = useState(product?.barcode ?? initialBarcode)
-  const [categoryId, setCategoryId] = useState(product?.category_id ?? '')
-  const [newCategory, setNewCategory] = useState('')
-  const [purchase, setPurchase] = useState(product ? toInput(product.purchase_price / 100) : '')
-  const [sale, setSale] = useState(product ? toInput(product.sale_price / 100) : '')
+  const [purchase, setPurchase] = useState(product ? toInput(product.purchase_price / 100) : initial?.purchase ?? '')
+  const [sale, setSale] = useState(product ? toInput(product.sale_price / 100) : initial?.sale ?? '')
   const [quantity, setQuantity] = useState(product ? toInput(product.quantity) : '')
   const [minStock, setMinStock] = useState(product ? toInput(product.min_stock) : '')
   const [lossQuantity, setLossQuantity] = useState('')
@@ -40,6 +40,35 @@ export default function ProductForm({ db, product, initialBarcode, onClose }: Pr
   const [scanning, setScanning] = useState(false)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState<CatalogItem[]>([])
+
+  // Nouveau produit : le nom vient du catalogue dès que le code-barres est connu.
+  useEffect(() => {
+    if (product || barcode.trim().length < 6) return
+    let active = true
+    void findInCatalog(barcode.trim()).then((item) => {
+      if (!active || !item) return
+      setName((old) => old || item.designation)
+      // Prix proposés : ne remplacent jamais un prix déjà saisi.
+      const price = suggestPrice(item)
+      setPurchase((old) => old || price.purchase)
+      setSale((old) => old || price.sale)
+    })
+    return () => { active = false }
+  }, [barcode, product])
+
+  async function search() {
+    if (query.trim().length < 3) return setMessage('Tapez au moins 3 lettres.')
+    try {
+      const found = await searchCatalog(query.trim())
+      setResults(found)
+      setMessage(found.length ? '' : 'Rien trouvé dans le catalogue.')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Erreur.')
+    }
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -62,7 +91,7 @@ export default function ProductForm({ db, product, initialBarcode, onClose }: Pr
         {
           name,
           barcode,
-          category_id: categoryId || null,
+          category_id: product?.category_id ?? null,
           purchase_price: purchasePrice,
           sale_price: salePrice,
           quantity: amount,
@@ -89,12 +118,6 @@ export default function ProductForm({ db, product, initialBarcode, onClose }: Pr
     }
   }
 
-  async function createCategory() {
-    if (!newCategory.trim()) return
-    setCategoryId(await addCategory(db, newCategory))
-    setNewCategory('')
-  }
-
   async function remove() {
     if (!product || !window.confirm(`Supprimer « ${product.name} » ?`)) return
     await deleteProduct(db, product.id)
@@ -104,39 +127,34 @@ export default function ProductForm({ db, product, initialBarcode, onClose }: Pr
   return (
     <form onSubmit={(e) => void submit(e)} className="space-y-3">
       <h2 className="text-lg font-semibold">{product ? 'Modifier le produit' : 'Nouveau produit'}</h2>
+      {!product && (
+        <div className="space-y-2 rounded-xl bg-emerald-50 p-3">
+          <div className="flex items-end gap-2">
+            <div className="flex-1"><Field label="Chercher dans le catalogue" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
+            <button type="button" onClick={() => void search()} className="rounded-xl bg-emerald-700 px-4 py-3 text-white">Chercher</button>
+          </div>
+          {results.map((r) => (
+            <button type="button" key={r.code_barre} className="block w-full rounded-lg bg-white p-2 text-left text-sm"
+              onClick={() => {
+                const price = suggestPrice(r)
+                setName(r.designation); setBarcode(r.code_barre); setPurchase(price.purchase); setSale(price.sale); setResults([])
+              }}>
+              {r.designation} <span className="text-slate-500">· {r.code_barre}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <Field label="Nom" required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
       <Field label="Code-barres" inputMode="numeric" value={barcode} onChange={(e) => setBarcode(e.target.value)} />
       <button type="button" onClick={() => setScanning(true)} className="w-full rounded-xl border border-emerald-700 py-3 text-emerald-800">
         Scanner le code-barres
       </button>
-      <label className="block text-sm font-medium">
-        Catégorie
-        <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={inputClass}>
-          <option value="">Sans catégorie</option>
-          {categories
-            .filter((c) => !c.deleted_at)
-            .map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-        </select>
-      </label>
-      <div className="flex items-end gap-2">
-        <div className="flex-1">
-          <Field label="Nouvelle catégorie" maxLength={80} value={newCategory} onChange={(e) => setNewCategory(e.target.value)} />
-        </div>
-        <button type="button" onClick={() => void createCategory()} disabled={!newCategory.trim()} className="rounded-xl bg-slate-200 px-4 py-3 disabled:opacity-50">
-          Ajouter
-        </button>
-      </div>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Prix d'achat (facultatif)" inputMode="decimal" value={purchase} onChange={(e) => setPurchase(e.target.value)} />
         <Field label="Prix de vente (DA)" required inputMode="decimal" value={sale} onChange={(e) => setSale(e.target.value)} />
-        {product && <Field label="Stock (correction)" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} />}
+        <Field label={product ? 'Stock (correction)' : 'Quantité en stock'} inputMode="decimal" placeholder="0" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
         <Field label="Alerte stock ≤ (facultatif)" inputMode="decimal" value={minStock} onChange={(e) => setMinStock(e.target.value)} />
       </div>
-      {!product && <p className="text-sm text-slate-600">La quantité et la date d’expiration se saisissent ensuite dans « Achat ».</p>}
       {message && (
         <p role="alert" className="text-sm text-red-700">
           {message}

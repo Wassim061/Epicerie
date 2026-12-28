@@ -1,5 +1,6 @@
 
 import type { EpicerieDB } from '../../db/db'
+import { savePurchase } from '../purchases/actions'
 
 export const queue = (
   db: EpicerieDB,
@@ -29,6 +30,15 @@ export async function moveStock(
 
   if (!['purchase', 'damaged', 'lost', 'expired', 'adjustment'].includes(type)) {
     throw new Error('Type de mouvement invalide.')
+  }
+
+  // Une entrée de marchandises est un achat : le serveur ne l'accepte que sous cette forme.
+  if (type === 'purchase') {
+    if (quantity < 0) throw new Error('Quantité invalide.')
+    const item = await db.products.get(productId)
+    if (!item || item.deleted_at) throw new Error('Produit introuvable.')
+    await savePurchase(db, [{ productId, quantity, unitCost: cost ?? item.purchase_price, expiry: null }], supplierId)
+    return
   }
 
   return db.transaction(
@@ -114,7 +124,8 @@ export async function moveStock(
         product_id: productId,
         quantity,
         reason_type: type,
-        supplier_id: supplierId
+        supplier_id: supplierId,
+        new_lot_id: crypto.randomUUID()
       })
 
       return id

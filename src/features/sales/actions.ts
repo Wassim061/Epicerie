@@ -16,7 +16,8 @@ export async function saveSale(db: EpicerieDB, id: string, lines: Line[], discou
       const p = await db.products.get(line.product_id)
       if (!p || p.deleted_at) throw new Error('Produit introuvable.')
       if (!(line.quantity > 0)) throw new Error(`Quantité invalide : ${p.name}`)
-      if (line.quantity > p.quantity) throw new Error(`Stock insuffisant : ${p.name}`)
+      // Vente permise même sans stock (achat pas encore saisi) : le stock devient négatif,
+      // le coût reste le dernier prix d'achat, et le prochain achat comble le manque.
       items.push({ id: crypto.randomUUID(), product_id: p.id, product_name: p.name, quantity: line.quantity, unit_price: p.sale_price, unit_cost: p.purchase_price })
       await consumeLots(db, p.id, line.quantity)
       await db.products.update(p.id, { quantity: Math.round((p.quantity - line.quantity) * 1000) / 1000 })

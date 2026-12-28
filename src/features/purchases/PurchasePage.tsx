@@ -12,7 +12,7 @@ export default function PurchasePage({ db }: { db: EpicerieDB }) {
   const products = useLiveQuery(() => db.products.filter((p) => !p.deleted_at).toArray(), [db]) ?? []
   const [lines, setLines] = useState<PurchaseLine[]>([])
   const [productId, setProductId] = useState('')
-  const [quantity, setQuantity] = useState('')
+  const [quantity, setQuantity] = useState('1')
   const [cost, setCost] = useState('')
   const [expiry, setExpiry] = useState('')
   const [scanning, setScanning] = useState(false)
@@ -34,20 +34,34 @@ export default function PurchasePage({ db }: { db: EpicerieDB }) {
 
   function addLine(event: FormEvent) {
     event.preventDefault()
-    const amount = parseQuantity(quantity)
-    const price = parseMoney(cost)
-    if (!productId || !amount || price === null) return setMessage('Choisissez un produit, une quantité et un prix d’achat.')
-    setLines([...lines, { productId, quantity: amount, unitCost: price, expiry: expiry || null }])
+    if (!current) return setMessage('Choisissez un produit, une quantité et un prix d’achat.')
+    setLines([...lines, current])
     choose(undefined)
-    setQuantity('')
+    setQuantity('1')
     setExpiry('')
   }
 
+  const amount = parseQuantity(quantity)
+  const price = parseMoney(cost)
+  const current: PurchaseLine | null = productId && amount && price !== null ? { productId, quantity: amount, unitCost: price, expiry: expiry || null } : null
+  const all = current ? [...lines, current] : lines
+
   async function validate() {
     try {
+<<<<<<< HEAD
       await savePurchase(db, lines, null)
       setLines([])
       setMessage('Livraison enregistrée.')
+=======
+      // Un seul produit : inutile de l'ajouter d'abord à la liste.
+      if (productId && !current) return setMessage('Vérifiez la quantité et le prix d’achat.')
+      await savePurchase(db, current ? [...lines, current] : lines, null)
+      setLines([])
+      choose(undefined)
+      setQuantity('1')
+      setExpiry('')
+      setMessage('✓ Achat enregistré, stock mis à jour.')
+>>>>>>> origin/modifications-caisse
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Enregistrement impossible.')
     }
@@ -83,11 +97,12 @@ export default function PurchasePage({ db }: { db: EpicerieDB }) {
       <label className="block text-sm font-medium">Prix d’achat unitaire (DA)
         <input inputMode="decimal" className={box} value={cost} onChange={(e) => setCost(e.target.value)} />
       </label>
-      <label className="block text-sm font-medium">Date d’expiration (facultatif)
-        <input type="date" className={box} value={expiry} onChange={(e) => setExpiry(e.target.value)} />
-      </label>
+      <details>
+        <summary className="cursor-pointer text-sm">Date d’expiration (facultatif)</summary>
+        <input type="date" aria-label="Date d’expiration" className={box} value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+      </details>
       {message && <p role="status" className="text-sm font-semibold">{message}</p>}
-      <button type="submit" className="w-full rounded-xl border border-emerald-700 bg-white py-3 font-semibold text-emerald-800">+ Ajouter à la livraison</button>
+      <button type="submit" className="w-full rounded-xl border border-emerald-700 bg-white py-3 font-semibold text-emerald-800">+ Ajouter un autre produit</button>
       {lines.map((l, i) => (
         <div key={i} className="flex items-center justify-between gap-2 rounded-2xl bg-white p-3 shadow-sm">
           <span>{products.find((p) => p.id === l.productId)?.name} × {toInput(l.quantity)}{l.expiry && <small className="block text-slate-500">expire le {l.expiry}</small>}</span>
@@ -95,9 +110,9 @@ export default function PurchasePage({ db }: { db: EpicerieDB }) {
           <button type="button" aria-label="Retirer" className="h-11 w-11 text-red-700" onClick={() => setLines(lines.filter((_, j) => j !== i))}>✕</button>
         </div>
       ))}
-      {lines.length > 0 && (
+      {all.length > 0 && (
         <button type="button" onClick={() => void validate()} className="w-full rounded-xl bg-emerald-700 py-3 font-semibold text-white">
-          Valider la livraison · {formatMoney(lines.reduce((s, l) => s + Math.round(l.quantity * l.unitCost), 0))}
+          Enregistrer l’achat · {formatMoney(all.reduce((s, l) => s + Math.round(l.quantity * l.unitCost), 0))}
         </button>
       )}
       {scanning && (

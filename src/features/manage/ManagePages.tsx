@@ -68,6 +68,20 @@ export function ContactsPage({ db, kind }: { db: EpicerieDB; kind: 'customers' |
   const [search, setSearch] = useState('')
   const [edit, setEdit] = useState<{ id: string; name: string; phone: string }>({ id: '', name: '', phone: '' })
 
+  async function remove(c: Contact) {
+    if (kind === 'customers') {
+      const credit = sales.filter((s) => s.customer_id === c.id && s.payment_method === 'Crédit').reduce((n, s) => n + s.total - s.paid, 0)
+      const repaid = (await db.payments.toArray()).filter((p) => p.customer_id === c.id).reduce((n, p) => n + p.amount, 0)
+      if (credit > repaid) return window.alert(`Impossible : ${c.name} doit encore ${formatMoney(credit - repaid)}.`)
+    }
+    if (!window.confirm(`Supprimer ${c.name} ?`)) return
+    await db.transaction('rw', db[kind], db.outbox, async () => {
+      await db[kind].update(c.id, { deleted_at: new Date().toISOString() })
+      await queue(db, `delete_${one}`, { id: c.id })
+    })
+    if (edit.id === c.id) setEdit({ id: '', name: '', phone: '' })
+  }
+
   async function save() {
     if (!edit.name.trim()) return
     const row: Contact = { id: edit.id || crypto.randomUUID(), name: edit.name.trim(), phone: edit.phone.trim() || null, deleted_at: null }
@@ -96,7 +110,13 @@ export function ContactsPage({ db, kind }: { db: EpicerieDB; kind: 'customers' |
       )}
       <input type="search" aria-label="Rechercher" placeholder="Rechercher" className={box} value={search} onChange={(e) => setSearch(e.target.value)} />
       {list.filter((c) => `${c.name} ${c.phone ?? ''}`.toLowerCase().includes(search.toLowerCase())).map((c) => (
-        <button type="button" key={c.id} className={`${card} w-full text-left`} onClick={() => setEdit({ id: c.id, name: c.name, phone: c.phone ?? '' })}>{c.name} {c.phone}</button>
+        <div key={c.id} className={`${card} flex items-center justify-between gap-3`}>
+          <span>{c.name} {c.phone}</span>
+          <span className="flex gap-3">
+            <button type="button" className="underline" onClick={() => setEdit({ id: c.id, name: c.name, phone: c.phone ?? '' })}>Modifier</button>
+            <button type="button" className="text-red-700 underline" onClick={() => void remove(c)}>Supprimer</button>
+          </span>
+        </div>
       ))}
     </div>
   )
@@ -104,30 +124,10 @@ export function ContactsPage({ db, kind }: { db: EpicerieDB; kind: 'customers' |
 
 export function StoreSettings({ db, name, onSaved }: { db: EpicerieDB; name: string; onSaved: (name: string) => void }) {
   const [value, setValue] = useState(name)
-  const categories = useLiveQuery(() => db.categories.filter((c) => !c.deleted_at).toArray(), [db]) ?? []
   return (
     <section className={`${card} space-y-2`}>
       <input aria-label="Nom de l’épicerie" className={box} value={value} maxLength={80} onChange={(e) => setValue(e.target.value)} />
       <button type="button" className={main} onClick={() => { if (value.trim()) void queue(db, 'update_store', { name: value.trim() }).then(() => onSaved(value.trim())) }}>Enregistrer le nom</button>
-      <h2 className="font-semibold">Catégories</h2>
-      {categories.map((c) => (
-        <p key={c.id} className="flex justify-between gap-3">
-          <span>{c.name}</span>
-          <span className="flex gap-3">
-            <button type="button" className="underline" onClick={() => {
-              const next = window.prompt('Nouveau nom', c.name)?.trim()
-              if (next) void db.transaction('rw', db.categories, db.outbox, async () => { await db.categories.update(c.id, { name: next }); await queue(db, 'upsert_category', { id: c.id, name: next }) })
-            }}>Renommer</button>
-            <button type="button" className="text-red-700 underline" onClick={() => {
-              if (window.confirm(`Supprimer ${c.name} ?`)) void db.transaction('rw', db.categories, db.products, db.outbox, async () => {
-                await db.categories.delete(c.id)
-                await db.products.filter((p) => p.category_id === c.id).modify({ category_id: null })
-                await queue(db, 'delete_category', { id: c.id })
-              })
-            }}>Supprimer</button>
-          </span>
-        </p>
-      ))}
     </section>
   )
 }
