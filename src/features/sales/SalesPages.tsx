@@ -5,6 +5,8 @@ import { Flip, gsap, useGSAP } from '../../app/gsap'
 import Button from '../../components/ui/Button'
 import { formatMoney, parseMoney, parseQuantity, toInput } from '../../lib/money'
 import { saveSale, subtotal } from './actions'
+import TodaySales from './TodaySales'
+import { beep, unlockSound } from '../../lib/beep'
 
 const BarcodeScanner = lazy(() => import('../products/BarcodeScanner'))
 
@@ -23,6 +25,9 @@ export function SalePage({ db }: { db: EpicerieDB }) {
   const [scanning, setScanning] = useState(false)
   const saleId = useRef(crypto.randomUUID())
 
+  const customers = useLiveQuery(() => db.customers.filter((c) => !c.deleted_at).toArray(), [db]) ?? []
+  const [customer, setCustomer] = useState('')
+  const [scanInfo, setScanInfo] = useState<{ text: string; tone?: 'ok' | 'error' }>({ text: '' })
   const root = useRef<HTMLDivElement>(null)
   const flip = useRef<ReturnType<typeof Flip.getState> | null>(null)
 
@@ -53,21 +58,21 @@ export function SalePage({ db }: { db: EpicerieDB }) {
   const paid = parseMoney(received) ?? 0
 
   function scanned(code: string) {
-    setScanning(false)
     setDone('')
     const p = products.find((x) => x.barcode === code)
-    if (!p) return setError(`Aucun produit avec le code-barres ${code}.`)
-    if (p.quantity <= 0) return setError(`Rupture de stock : ${p.name}`)
+    beep(Boolean(p))
+    if (!p) return setScanInfo({ text: `✕ Code inconnu : ${code}`, tone: 'error' })
     setError('')
     add(p.id)
+    setScanInfo({ text: `✓ ${p.name} · ${formatMoney(p.sale_price)}`, tone: 'ok' })
   }
 
   async function validate() {
     setError('')
     try {
-      const sale = await saveSale(db, saleId.current, lines.map((l) => ({ product_id: l.id, quantity: l.quantity })), reduction, method, received.trim() ? paid : total)
+      const sale = await saveSale(db, saleId.current, lines.map((l) => ({ product_id: l.id, quantity: l.quantity })), reduction, method, received.trim() ? paid : total, method === 'Crédit' ? customer : null)
       saleId.current = crypto.randomUUID()
-      setCart({}); setDiscount(''); setReceived(''); setSearch('')
+      setCart({}); setCustomer(''); setMethod('Espèces'); setDiscount(''); setReceived(''); setSearch('')
       setDone(`Vente enregistrée : ${formatMoney(sale.total)}${method === 'Espèces' ? ` · Monnaie : ${formatMoney(sale.paid - sale.total)}` : ''}`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Enregistrement impossible.')
@@ -79,19 +84,32 @@ export function SalePage({ db }: { db: EpicerieDB }) {
       {done && !lines.length && <p role="status" className="rounded-xl bg-emerald-100 p-4 font-semibold text-emerald-900">✓ {done}</p>}
       <div className="flex gap-2">
         <input type="search" aria-label="Rechercher" placeholder="Nom ou code-barres" className={`${box} min-w-0 flex-1`} value={search} onChange={(e) => setSearch(e.target.value)} />
-        <Button onClick={() => setScanning(true)}>Scanner</Button>
+        <Button onClick={() => { unlockSound(); setScanInfo({ text: '' }); setScanning(true) }}>Scanner</Button>
       </div>
       {scanning && (
         <Suspense fallback={null}>
-          <BarcodeScanner onClose={() => setScanning(false)} onDetected={scanned} />
+          <BarcodeScanner onClose={() => setScanning(false)} onDetected={scanned} continuous status={scanInfo.text} tone={scanInfo.tone}>
+            <div className="min-h-16 flex-1 space-y-1 overflow-y-auto rounded-xl bg-white p-2 text-slate-900">
+              {!lines.length && <p className="text-center text-slate-500">Panier vide</p>}
+              {[...lines].reverse().map((l) => (
+                <p key={l.id} className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate">{l.product?.name} × {l.text}</span>
+                  <b>{formatMoney(subtotal(l.quantity, l.product?.sale_price ?? 0))}</b>
+                  <button type="button" aria-label="Retirer" className="h-9 w-9 text-red-700"
+                    onClick={() => setCart((c) => Object.fromEntries(Object.entries(c).filter(([id]) => id !== l.id)))}>✕</button>
+                </p>
+              ))}
+            </div>
+            <p className="flex justify-between text-xl font-bold"><span>Total</span><span>{formatMoney(total)}</span></p>
+          </BarcodeScanner>
         </Suspense>
       )}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {found.map((p) => (
-          <button type="button" key={p.id} disabled={p.quantity <= 0} onClick={() => { add(p.id); setSearch(''); setDone('') }}
-            className="flex min-h-28 flex-col justify-between rounded-2xl bg-white p-3 text-left shadow-sm transition active:scale-95 disabled:opacity-50">
+          <button type="button" key={p.id} onClick={() => { add(p.id); setSearch(''); setDone('') }}
+            className="flex min-h-28 flex-col justify-between rounded-2xl bg-white p-3 text-left shadow-sm transition active:scale-95">
             <span className="line-clamp-2 font-semibold">{p.name}</span>
-            <span className="text-xs text-slate-500">{p.quantity <= 0 ? 'Rupture' : `Stock ${toInput(p.quantity)}`}</span>
+            <span className="text-xs text-slate-500">{p.quantity <= 0 ? 'Stock à mettre à jour' : `Stock ${toInput(p.quantity)}`}</span>
             <span className="font-bold text-emerald-800">{formatMoney(p.sale_price)}</span>
           </button>
         ))}
@@ -118,11 +136,17 @@ export function SalePage({ db }: { db: EpicerieDB }) {
 
       {lines.length > 0 && (
         <div data-flip-id="payment" className={`${card} space-y-3`}>
-          <div className="grid grid-cols-2 gap-2">
-            {['Espèces', 'Carte'].map((m) => (
+          <div className="grid grid-cols-3 gap-2">
+            {['Espèces', 'Carte', 'Crédit'].map((m) => (
               <Button key={m} variant={method === m ? 'primary' : 'secondary'} aria-pressed={method === m} onClick={() => setMethod(m)}>{m}</Button>
             ))}
           </div>
+          {method === 'Crédit' && (
+            <select aria-label="Client" className={box} value={customer} onChange={(e) => setCustomer(e.target.value)}>
+              <option value="">{customers.length ? 'Choisir le client' : 'Ajoutez d’abord un client dans Crédit'}</option>
+              {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          )}
           <input aria-label="Remise" inputMode="decimal" placeholder="Remise (DA) - facultatif" className={box} value={discount} onChange={(e) => setDiscount(e.target.value)} />
           {method === 'Espèces' && <input aria-label="Montant reçu" inputMode="decimal" placeholder="Montant reçu (DA) - facultatif" className={box} value={received} onChange={(e) => setReceived(e.target.value)} />}
           {method === 'Espèces' && received && paid >= total && <p className="text-lg font-semibold">Monnaie : {formatMoney(paid - total)}</p>}
@@ -130,6 +154,8 @@ export function SalePage({ db }: { db: EpicerieDB }) {
       )}
 
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">{error}</p>}
+
+      {!lines.length && <TodaySales db={db} />}
 
       <div className="sticky bottom-20 space-y-2 rounded-2xl bg-slate-900 p-3 text-white shadow-lg md:bottom-3">
         <p className="flex items-baseline justify-between"><span>Total</span><span className="text-2xl font-bold">{formatMoney(total)}</span></p>

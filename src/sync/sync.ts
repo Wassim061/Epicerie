@@ -1,4 +1,4 @@
-import type { Category, EpicerieDB, Lot, Movement, Product, Purchase, Sale } from '../db/db'
+import type { Category, Contact, EpicerieDB, Lot, Movement, Payment, Product, Purchase, Sale } from '../db/db'
 import { supabase } from '../lib/supabase'
 
 export interface SyncStatus {
@@ -77,8 +77,10 @@ async function pull(db: EpicerieDB) {
   const movements = await fetchAll<Movement>('stock_movements', 'id, product_id, type, quantity, reason, occurred_at, unit_cost')
   const purchases = await fetchAll<Purchase>('purchases', 'id, supplier_id, total, purchased_at, purchase_items(product_id, quantity)')
   const lots = await fetchAll<Lot>('product_lots', 'id, product_id, quantity_remaining, unit_cost, expiry_date')
+  const customers = await fetchAll<Contact>('customers', 'id, name, phone, deleted_at')
+  const payments = await fetchAll<Payment>('customer_payments', 'id, customer_id, amount, paid_at')
   await assertSession(db)
-  await db.transaction('rw', [db.categories, db.products, db.sales, db.movements, db.purchases, db.lots, db.outbox], async () => {
+  await db.transaction('rw', [db.categories, db.products, db.sales, db.movements, db.purchases, db.lots, db.payments, db.customers, db.outbox], async () => {
     // Une modification locale arrivée entre-temps ne doit pas être écrasée.
     if ((await db.outbox.count()) > 0) return
     await db.categories.clear()
@@ -93,6 +95,10 @@ async function pull(db: EpicerieDB) {
     await db.purchases.bulkPut(purchases)
     await db.lots.clear()
     await db.lots.bulkPut(lots)
+    await db.customers.clear()
+    await db.customers.bulkPut(customers)
+    await db.payments.clear()
+    await db.payments.bulkPut(payments)
   })
 }
 

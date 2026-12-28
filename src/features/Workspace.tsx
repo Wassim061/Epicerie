@@ -13,7 +13,8 @@ import type { Store } from './auth/useStore'
 import AlertsPage from './alerts/AlertsPage'
 import { useAlerts } from './alerts/useAlerts'
 import ProductsPage from './products/ProductsPage'
-import { ContactsPage, StockPage } from './manage/ManagePages'
+import CreditPage from './credit/CreditPage'
+import { StockPage } from './manage/ManagePages'
 import PurchasePage from './purchases/PurchasePage'
 import { SalePage } from './sales/SalesPages'
 import AccountPanel from './settings/AccountPanel'
@@ -43,7 +44,7 @@ export default function Workspace({ identity, store }: { identity: Identity; sto
 
   const nav = (className: string) => (
     <nav aria-label="Navigation principale" className={className}>
-      {TABS.map((item) => (
+      {TABS.filter((item) => item.id !== 'alerts' && item.id !== 'settings').map((item) => (
         <button
           key={item.id}
           type="button"
@@ -57,9 +58,6 @@ export default function Workspace({ identity, store }: { identity: Identity; sto
             <path d={item.icon} strokeLinecap="round" strokeLinejoin="round" />
           </svg>
           {item.label}
-          {item.id === 'alerts' && count > 0 && (
-            <span className="absolute top-1 right-1 rounded-full bg-red-600 px-1.5 text-xs text-white">{count}</span>
-          )}
         </button>
       ))}
     </nav>
@@ -78,6 +76,12 @@ export default function Workspace({ identity, store }: { identity: Identity; sto
             <p className="truncate text-xs text-slate-500">{name}</p>
             <h1 className="text-xl font-bold">{TABS.find((t) => t.id === tab)?.label}</h1>
           </div>
+          {TABS.filter((t) => t.id === 'alerts' || t.id === 'settings').map((t) => (
+            <button key={t.id} type="button" aria-label={t.label} onClick={() => setTab(t.id)} className={`relative grid h-11 w-11 shrink-0 place-items-center rounded-xl ${tab === t.id ? 'bg-emerald-100' : 'hover:bg-slate-100'}`}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6 fill-none stroke-current stroke-2"><path d={t.icon} strokeLinecap="round" /></svg>
+              {t.id === 'alerts' && count > 0 && <span className="absolute top-0 right-0 rounded-full bg-red-600 px-1.5 text-xs text-white">{count}</span>}
+            </button>
+          ))}
           <div className="rounded-full bg-emerald-700 px-2 py-1 text-white"><ConnectionBadge /></div>
         </header>
         <SyncBar db={db} />
@@ -86,8 +90,7 @@ export default function Workspace({ identity, store }: { identity: Identity; sto
           {tab === 'purchase' && <PurchasePage db={db} />}
           {tab === 'products' && <ProductsPage db={db} />}
           {tab === 'stock' && <StockPage db={db} />}
-          {tab === 'customers' && <ContactsPage db={db} kind="customers" />}
-          {tab === 'suppliers' && <ContactsPage db={db} kind="suppliers" />}
+          {tab === 'customers' && <CreditPage db={db} />}
           {tab === 'stats' && <BilanPage db={db} />}
           {tab === 'alerts' && <AlertsPage db={db} />}
           {tab === 'settings' && (
