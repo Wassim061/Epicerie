@@ -1,3 +1,5 @@
+import { DIVERS } from '../../db/db'
+import { Drawer, Kpi, StockBadge, Tabs, field } from '../../components/ui/kit'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import type { Contact, EpicerieDB } from '../../db/db'
@@ -10,7 +12,7 @@ const main = 'w-full rounded-xl bg-emerald-700 py-3 font-semibold text-white'
 const TYPES: Record<string, string> = { initial: 'Stock initial', purchase: 'Entrée', sale: 'Vente', damaged: 'Abîmé', lost: 'Perdu', expired: 'Périmé', adjustment: 'Correction' }
 
 export function StockPage({ db }: { db: EpicerieDB }) {
-  const products = useLiveQuery(() => db.products.filter((p) => !p.deleted_at).toArray(), [db]) ?? []
+  const products = useLiveQuery(() => db.products.filter((p) => !p.deleted_at && p.name !== DIVERS).toArray(), [db]) ?? []
   const suppliers = useLiveQuery(() => db.suppliers.filter((s) => !s.deleted_at).toArray(), [db]) ?? []
   const moves = useLiveQuery(() => db.movements.orderBy('occurred_at').reverse().limit(100).toArray(), [db]) ?? []
   const [f, setF] = useState({ product: '', type: 'purchase', quantity: '', cost: '', supplier: '', reason: '' })
@@ -31,30 +33,102 @@ export function StockPage({ db }: { db: EpicerieDB }) {
     }
   }
 
+  const [view, setView] = useState<'overview' | 'moves'>('overview')
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState('all')
+  const [page, setPage] = useState(0)
+  const [open, setOpen] = useState(false)
+
+  const list = products
+    .filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()) || (p.barcode ?? '').includes(search.trim()))
+    .filter((p) => status === 'all' || (status === 'out' ? p.quantity <= 0 : p.quantity > 0 && p.quantity <= p.min_stock))
+    .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+  const pages = Math.max(1, Math.ceil(list.length / 20))
+  const current = Math.min(page, pages - 1)
+
+  function adjust(product: string) {
+    setF({ ...f, product, quantity: '', cost: '', reason: '' })
+    setMessage('')
+    setOpen(true)
+  }
+
   return (
-    <div className="space-y-2">
-      <p className={card}>Valeur du stock : <b>{formatMoney(products.reduce((n, p) => n + Math.round(Math.max(p.quantity, 0) * p.purchase_price), 0))}</b></p>
-      <select aria-label="Produit" className={box} value={f.product} onChange={set('product')}>
-        <option value="">Choisir un produit</option>
-        {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({toInput(p.quantity)}, mini {toInput(p.min_stock)})</option>)}
-      </select>
-      <select aria-label="Type" className={box} value={f.type} onChange={set('type')}>
-        <option value="purchase">Entrée de marchandises</option><option value="damaged">Sortie : abîmé</option><option value="lost">Sortie : perdu</option><option value="expired">Sortie : périmé</option><option value="adjustment">Correction (+ ou -)</option>
-      </select>
-      <input aria-label="Quantité" placeholder="Quantité" className={box} value={f.quantity} onChange={set('quantity')} />
-      {f.type === 'purchase' ? (
+    <div className="space-y-3">
+      <div className="grid grid-cols-3 gap-2">
+        <Kpi label="Valeur du stock" value={formatMoney(products.reduce((n, p) => n + Math.round(Math.max(p.quantity, 0) * p.purchase_price), 0))} />
+        <Kpi label="Stock faible" value={products.filter((p) => p.quantity > 0 && p.quantity <= p.min_stock).length} />
+        <Kpi label="Ruptures" value={products.filter((p) => p.quantity <= 0).length} />
+      </div>
+      <button type="button" className={main} onClick={() => adjust('')}>+ Nouveau mouvement</button>
+      <Tabs tabs={[['overview', 'Vue globale'], ['moves', 'Mouvements']]} value={view} onChange={setView} />
+
+      {view === 'overview' ? (
         <>
-          <input aria-label="Coût unitaire" placeholder="Coût unitaire (DA), facultatif" inputMode="decimal" className={box} value={f.cost} onChange={set('cost')} />
-          <select aria-label="Fournisseur" className={box} value={f.supplier} onChange={set('supplier')}>
-            <option value="">Sans fournisseur</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          <input type="search" aria-label="Rechercher" placeholder="Nom ou code-barres" className={field} value={search} onChange={(e) => { setSearch(e.target.value); setPage(0) }} />
+          <select aria-label="Statut" className={field} value={status} onChange={(e) => { setStatus(e.target.value); setPage(0) }}>
+            <option value="all">Tous les statuts</option><option value="low">Stock faible</option><option value="out">Rupture</option>
           </select>
+          {!list.length ? <p className={card}>Aucun produit ne correspond. Modifiez la recherche ou ajoutez un produit dans Produits.</p> : (
+            <div className="overflow-x-auto rounded-2xl bg-white shadow-sm">
+              <table className="w-full text-sm">
+                <thead className="border-b border-slate-200 text-xs text-slate-500">
+                  <tr><th className="p-3 text-left">Produit</th><th className="p-3 text-right">Quantité</th><th className="p-3 text-left">Statut</th><th className="p-3"><span className="sr-only">Actions</span></th></tr>
+                </thead>
+                <tbody>
+                  {list.slice(current * 20, current * 20 + 20).map((p) => (
+                    <tr key={p.id} className="border-b border-slate-100">
+                      <td className="p-3 font-medium">{p.name}</td>
+                      <td className="p-3 text-right tabular-nums">{toInput(p.quantity)}</td>
+                      <td className="p-3"><StockBadge quantity={p.quantity} min={p.min_stock} /></td>
+                      <td className="p-2 text-right"><button type="button" className="min-h-11 font-semibold text-emerald-800" onClick={() => adjust(p.id)}>Ajuster</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {pages > 1 && (
+            <div className="flex items-center justify-between text-sm">
+              <button type="button" className="min-h-11 px-3 disabled:opacity-40" disabled={!current} onClick={() => setPage(current - 1)}>← Précédent</button>
+              <span>Page {current + 1} / {pages}</span>
+              <button type="button" className="min-h-11 px-3 disabled:opacity-40" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>Suivant →</button>
+            </div>
+          )}
         </>
-      ) : <input aria-label="Motif" placeholder="Motif" className={box} value={f.reason} onChange={set('reason')} />}
-      <button type="button" className={main} onClick={() => void submit()}>Enregistrer</button>
-      <p role="status">{message}</p>
-      {moves.map((m) => (
-        <p key={m.id} className={card}>{products.find((p) => p.id === m.product_id)?.name ?? 'Produit supprimé'} : {m.quantity > 0 && '+'}{toInput(m.quantity)}<br />{TYPES[m.type]} · {new Date(m.occurred_at).toLocaleString('fr-FR')} {m.reason}</p>
-      ))}
+      ) : (
+        <>
+          {!moves.length && <p className={card}>Aucun mouvement pour le moment.</p>}
+          {moves.map((m) => (
+            <div key={m.id} className={`${card} flex justify-between gap-3`}>
+              <span><b>{products.find((p) => p.id === m.product_id)?.name ?? 'Produit supprimé'}</b><small className="block text-slate-500">{TYPES[m.type]} · {new Date(m.occurred_at).toLocaleString('fr-FR')} {m.reason}</small></span>
+              <b className={`tabular-nums ${m.quantity > 0 ? 'text-emerald-800' : 'text-red-700'}`}>{m.quantity > 0 && '+'}{toInput(m.quantity)}</b>
+            </div>
+          ))}
+        </>
+      )}
+
+      {open && (
+        <Drawer title="Mouvement de stock" onClose={() => setOpen(false)}>
+          <select aria-label="Produit" className={field} value={f.product} onChange={set('product')}>
+            <option value="">Choisir un produit</option>
+            {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({toInput(p.quantity)})</option>)}
+          </select>
+          <select aria-label="Type" className={field} value={f.type} onChange={set('type')}>
+            <option value="purchase">Entrée de marchandises</option><option value="damaged">Sortie : abîmé</option><option value="lost">Sortie : perdu</option><option value="expired">Sortie : périmé</option><option value="adjustment">Correction (+ ou -)</option>
+          </select>
+          <input aria-label="Quantité" placeholder="Quantité" className={field} value={f.quantity} onChange={set('quantity')} />
+          {f.type === 'purchase' ? (
+            <>
+              <input aria-label="Coût unitaire" placeholder="Coût unitaire (DA), facultatif" inputMode="decimal" className={field} value={f.cost} onChange={set('cost')} />
+              <select aria-label="Fournisseur" className={field} value={f.supplier} onChange={set('supplier')}>
+                <option value="">Sans fournisseur</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </>
+          ) : <input aria-label="Motif" placeholder="Motif" className={field} value={f.reason} onChange={set('reason')} />}
+          <button type="button" className={main} onClick={() => void submit()}>Enregistrer</button>
+          <p role="status">{message}</p>
+        </Drawer>
+      )}
     </div>
   )
 }

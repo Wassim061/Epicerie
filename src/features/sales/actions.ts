@@ -1,24 +1,30 @@
-import type { EpicerieDB, Sale } from '../../db/db'
+import { DIVERS, type EpicerieDB, type Sale } from '../../db/db'
+import { saveProduct } from '../products/actions'
 import { consumeLots } from '../stock/actions'
 
-export interface Line { product_id: string; quantity: number }
+export interface Line { product_id: string; quantity: number; name?: string; price?: number } // name + price : article libre
 
 export const subtotal = (quantity: number, price: number) => Math.round(quantity * price)
 
 /** Vente, stock et file d'attente dans une seule transaction. Le même id n'est enregistré qu'une fois. */
 export async function saveSale(db: EpicerieDB, id: string, lines: Line[], discount: number, method: string, received: number, customerId: string | null = null): Promise<Sale> {
+  let divers = await db.products.filter((p) => p.name === DIVERS && !p.deleted_at).first()
+  if (!divers && lines.some((l) => !l.product_id)) {
+    await saveProduct(db, { name: DIVERS, barcode: '', category_id: null, purchase_price: 0, sale_price: 0, quantity: 0, min_stock: 0, expiry_date: '' }, null)
+    divers = await db.products.filter((p) => p.name === DIVERS && !p.deleted_at).first()
+  }
   return db.transaction('rw', db.products, db.sales, db.outbox, db.movements, db.lots, async () => {
     const existing = await db.sales.get(id)
     if (existing) return existing
     if (!lines.length) throw new Error('Panier vide.')
     const items = []
     for (const line of lines) {
-      const p = await db.products.get(line.product_id)
+      const p = await db.products.get(line.product_id || divers!.id)
       if (!p || p.deleted_at) throw new Error('Produit introuvable.')
       if (!(line.quantity > 0)) throw new Error(`Quantité invalide : ${p.name}`)
       // Vente permise même sans stock (achat pas encore saisi) : le stock devient négatif,
       // le coût reste le dernier prix d'achat, et le prochain achat comble le manque.
-      items.push({ id: crypto.randomUUID(), product_id: p.id, product_name: p.name, quantity: line.quantity, unit_price: p.sale_price, unit_cost: p.purchase_price })
+      items.push({ id: crypto.randomUUID(), product_id: p.id, product_name: line.name ?? p.name, quantity: line.quantity, unit_price: line.price ?? p.sale_price, unit_cost: p.purchase_price })
       await consumeLots(db, p.id, line.quantity)
       await db.products.update(p.id, { quantity: Math.round((p.quantity - line.quantity) * 1000) / 1000 })
     }

@@ -6,11 +6,8 @@ interface Props {
   onClose: () => void
   continuous?: boolean // la caméra reste ouverte après une lecture
   status?: string
-<<<<<<< HEAD
-=======
   tone?: 'ok' | 'error' // couleur du dernier scan
   children?: ReactNode // panier et total, visibles pendant le scan
->>>>>>> origin/modifications-caisse
 }
 
 
@@ -23,11 +20,7 @@ function square(source: CanvasImageSource, width: number, height: number, canvas
   return true
 }
 
-<<<<<<< HEAD
-export default function BarcodeScanner({ onDetected, onClose, continuous, status }: Props) {
-=======
 export default function BarcodeScanner({ onDetected, onClose, continuous, status, tone, children }: Props) {
->>>>>>> origin/modifications-caisse
   const video = useRef<HTMLVideoElement>(null)
   const callback = useRef(onDetected)
   const [error, setError] = useState('')
@@ -111,12 +104,8 @@ export default function BarcodeScanner({ onDetected, onClose, continuous, status
         </div>
       </div>
       {error && <p role="alert" className="text-center text-amber-300">{error}</p>}
-<<<<<<< HEAD
-      {status && <p role="status" className="rounded-xl bg-white/15 py-2 text-center font-semibold">{status}</p>}
-=======
       {status && <p role="status" className={`rounded-xl py-2 text-center font-semibold ${tone === 'ok' ? 'bg-emerald-600' : tone === 'error' ? 'bg-red-600' : 'bg-white/15'}`}>{status}</p>}
       {children}
->>>>>>> origin/modifications-caisse
       <div className="flex gap-2">
         <input inputMode="numeric" placeholder="Ou tapez le code" className="min-w-0 flex-1 rounded-xl bg-white px-3 py-3 text-slate-900" value={manual} onChange={(e) => setManual(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (manual.trim()) callback.current(manual.trim()) } }} />

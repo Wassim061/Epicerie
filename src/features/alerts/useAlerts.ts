@@ -1,3 +1,4 @@
+import { DIVERS } from '../../db/db'
 import { useLiveQuery } from 'dexie-react-hooks'
 import type { EpicerieDB } from '../../db/db'
 import { daysUntil } from '../../lib/date'
@@ -7,7 +8,7 @@ export const EXPIRY_KEY = 'epicerie-expiry-days'
 export const expiryDays = () => readCache<number>(EXPIRY_KEY) ?? 10
 
 export function useAlerts(db: EpicerieDB) {
-  const products = useLiveQuery(() => db.products.filter((p) => !p.deleted_at).toArray(), [db]) ?? []
+  const products = useLiveQuery(() => db.products.filter((p) => !p.deleted_at && p.name !== DIVERS).toArray(), [db]) ?? []
   const lots = useLiveQuery(() => db.lots.toArray(), [db]) ?? []
   const limit = expiryDays()
 

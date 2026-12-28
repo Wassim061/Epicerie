@@ -1,13 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
+import { Drawer, Kpi, Tabs, field } from '../../components/ui/kit'
 import type { EpicerieDB } from '../../db/db'
-<<<<<<< HEAD
-import { formatMoney, parseMoney } from '../../lib/money'
-=======
 import { formatMoney, parseMoney, toInput } from '../../lib/money'
->>>>>>> origin/modifications-caisse
 import { ContactsPage } from '../manage/ManagePages'
 import { queue } from '../manage/actions'
+
+const date = (at: string) => new Date(at).toLocaleString('fr', { dateStyle: 'short', timeStyle: 'short' })
+const sum = <T,>(rows: T[], value: (r: T) => number) => rows.reduce((n, r) => n + value(r), 0)
 
 export default function CreditPage({ db }: { db: EpicerieDB }) {
   const data = useLiveQuery(async () => ({
@@ -15,72 +15,85 @@ export default function CreditPage({ db }: { db: EpicerieDB }) {
     sales: await db.sales.filter((s) => s.payment_method === 'Crédit').toArray(),
     payments: await db.payments.toArray(),
   }), [db])
-  const [amounts, setAmounts] = useState<Record<string, string>>({})
+  const [tab, setTab] = useState<'due' | 'done' | 'customers'>('due')
+  const [selected, setSelected] = useState('')
+  const [amount, setAmount] = useState('')
   const [error, setError] = useState('')
 
-  const debts = (data?.customers ?? []).map((c) => ({
-    ...c,
-    debt: data!.sales.filter((s) => s.customer_id === c.id).reduce((n, s) => n + s.total - s.paid, 0)
-      - data!.payments.filter((p) => p.customer_id === c.id).reduce((n, p) => n + p.amount, 0),
-<<<<<<< HEAD
-  })).filter((c) => c.debt > 0).sort((a, b) => b.debt - a.debt)
-=======
-  })).map((c) => ({
-    ...c,
-    paid: data!.payments.filter((p) => p.customer_id === c.id).reduce((n, p) => n + p.amount, 0),
-    history: [
-      ...data!.sales.filter((s) => s.customer_id === c.id).map((s) => ({ id: s.id, at: s.sold_at, amount: s.total, items: s.sale_items })),
-      ...data!.payments.filter((p) => p.customer_id === c.id).map((p) => ({ id: p.id, at: p.paid_at, amount: p.amount, items: null })),
-    ].sort((a, b) => b.at.localeCompare(a.at)),
-  })).filter((c) => c.history.length > 0).sort((a, b) => b.debt - a.debt)
->>>>>>> origin/modifications-caisse
+  const accounts = (data?.customers ?? []).map((c) => {
+    const sales = data!.sales.filter((s) => s.customer_id === c.id)
+    const payments = data!.payments.filter((p) => p.customer_id === c.id)
+    const bought = sum(sales, (s) => s.total - s.paid)
+    const paid = sum(payments, (p) => p.amount)
+    const history = [
+      ...sales.map((s) => ({ id: s.id, at: s.sold_at, amount: s.total - s.paid, items: s.sale_items })),
+      ...payments.map((p) => ({ id: p.id, at: p.paid_at, amount: p.amount, items: null })),
+    ].sort((a, b) => b.at.localeCompare(a.at))
+    return { ...c, bought, paid, debt: bought - paid, history }
+  }).filter((c) => c.history.length)
+  const list = accounts.filter((c) => (tab === 'due' ? c.debt > 0 : c.debt <= 0)).sort((a, b) => b.debt - a.debt || a.name.localeCompare(b.name, 'fr'))
+  const client = accounts.find((c) => c.id === selected)
 
   async function repay(customerId: string, debt: number) {
-    const amount = parseMoney(amounts[customerId] ?? '')
-    if (!amount || amount > debt) return setError('Montant invalide (au maximum la dette).')
-    const row = { id: crypto.randomUUID(), customer_id: customerId, amount, paid_at: new Date().toISOString() }
+    const value = parseMoney(amount)
+    if (!value || value > debt) return setError('Montant invalide (au maximum la dette).')
+    const row = { id: crypto.randomUUID(), customer_id: customerId, amount: value, paid_at: new Date().toISOString() }
     await db.transaction('rw', db.payments, db.outbox, async () => {
       await db.payments.add(row)
-      await queue(db, 'customer_payment', { id: row.id, customer_id: customerId, amount, at: row.paid_at })
+      await queue(db, 'customer_payment', { id: row.id, customer_id: customerId, amount: value, at: row.paid_at })
     })
-    setAmounts({ ...amounts, [customerId]: '' })
+    setAmount('')
     setError('')
   }
 
   return (
     <div className="space-y-3">
-      <p className="rounded-2xl bg-slate-900 p-4 text-white">Total des dettes<br /><b className="text-2xl">{formatMoney(debts.reduce((n, c) => n + c.debt, 0))}</b></p>
-      {error && <p role="alert" className="text-red-700">{error}</p>}
-      {debts.map((c) => (
-        <div key={c.id} className="space-y-2 rounded-2xl bg-white p-3 shadow-sm">
-          <p className="flex justify-between font-semibold"><span>{c.name}</span><span className="text-red-700">{formatMoney(c.debt)}</span></p>
-<<<<<<< HEAD
-          <div className="flex gap-2">
-            <input aria-label={`Remboursement de ${c.name}`} inputMode="decimal" placeholder="Montant remboursé (DA)" className="min-h-12 min-w-0 flex-1 rounded-xl border border-slate-300 px-3" value={amounts[c.id] ?? ''} onChange={(e) => setAmounts({ ...amounts, [c.id]: e.target.value })} />
-            <button type="button" className="rounded-xl bg-emerald-700 px-4 font-semibold text-white" onClick={() => void repay(c.id, c.debt)}>Encaisser</button>
+      <div className="grid grid-cols-2 gap-2">
+        <Kpi label="Reste à encaisser" value={formatMoney(sum(accounts, (c) => Math.max(c.debt, 0)))} />
+        <Kpi label="Déjà remboursé" value={formatMoney(sum(accounts, (c) => c.paid))} />
+      </div>
+      <Tabs tabs={[['due', 'À encaisser'], ['done', 'Soldés'], ['customers', 'Clients']]} value={tab} onChange={setTab} />
+
+      {tab === 'customers' ? <ContactsPage db={db} kind="customers" /> : !list.length ? (
+        <p className="rounded-2xl bg-white p-6 text-center text-slate-500">{tab === 'due' ? 'Aucune dette à encaisser.' : 'Aucun compte soldé.'}</p>
+      ) : (
+        <ul className="divide-y divide-slate-100 rounded-2xl bg-white shadow-sm">
+          {list.map((c) => (
+            <li key={c.id}>
+              <button type="button" className="flex min-h-16 w-full items-center justify-between gap-3 px-4 text-left" onClick={() => { setSelected(c.id); setAmount(''); setError('') }}>
+                <span><b>{c.name}</b><small className="block text-slate-500">Dernier : {date(c.history[0].at)}</small></span>
+                <b className={c.debt > 0 ? 'text-red-700' : 'text-emerald-800'}>{c.debt > 0 ? formatMoney(c.debt) : 'Soldé'} ›</b>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {client && (
+        <Drawer title={client.name} onClose={() => setSelected('')}>
+          <div className="grid grid-cols-3 gap-2">
+            <Kpi label="Crédit" value={formatMoney(client.bought)} />
+            <Kpi label="Remboursé" value={formatMoney(client.paid)} />
+            <Kpi label="Reste" value={formatMoney(client.debt)} />
           </div>
-=======
-          <details>
-            <summary className="cursor-pointer text-emerald-800">Historique (déjà payé : {formatMoney(c.paid)})</summary>
-            {c.history.map((h) => (
-              <div key={h.id} className="border-t border-slate-200 py-2 text-sm">
-                <p className="flex justify-between font-semibold">
-                  <span>{new Date(h.at).toLocaleString('fr', { dateStyle: 'short', timeStyle: 'short' })} · {h.items ? 'Achat à crédit' : 'Paiement'}</span>
-                  <span className={h.items ? 'text-red-700' : 'text-emerald-700'}>{h.items ? '+' : '−'} {formatMoney(h.amount)}</span>
-                </p>
-                {h.items?.map((i) => <p key={i.id}>{i.product_name} × {toInput(i.quantity)} : {formatMoney(Math.round(i.quantity * i.unit_price))}</p>)}
-              </div>
-            ))}
-          </details>
-          {c.debt > 0 && <div className="flex gap-2">
-            <input aria-label={`Remboursement de ${c.name}`} inputMode="decimal" placeholder="Montant remboursé (DA)" className="min-h-12 min-w-0 flex-1 rounded-xl border border-slate-300 px-3" value={amounts[c.id] ?? ''} onChange={(e) => setAmounts({ ...amounts, [c.id]: e.target.value })} />
-            <button type="button" className="rounded-xl bg-emerald-700 px-4 font-semibold text-white" onClick={() => void repay(c.id, c.debt)}>Encaisser</button>
-          </div>}
->>>>>>> origin/modifications-caisse
-        </div>
-      ))}
-      <h2 className="pt-3 font-semibold">Clients</h2>
-      <ContactsPage db={db} kind="customers" />
+          {client.debt > 0 && (
+            <div className="flex gap-2">
+              <input aria-label="Montant remboursé" inputMode="decimal" placeholder="Montant (DA)" className={field} value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <button type="button" className="rounded-xl bg-emerald-700 px-4 font-semibold text-white" onClick={() => void repay(client.id, client.debt)}>Encaisser</button>
+            </div>
+          )}
+          {error && <p role="alert" className="text-red-700">{error}</p>}
+          {client.history.map((h) => (
+            <div key={h.id} className="rounded-xl bg-white p-3 text-sm">
+              <p className="flex justify-between font-semibold">
+                <span>{date(h.at)} · {h.items ? 'Crédit' : 'Remboursement'}</span>
+                <span className={h.items ? 'text-red-700' : 'text-emerald-800'}>{h.items ? '+' : '−'} {formatMoney(h.amount)}</span>
+              </p>
+              {h.items?.map((i) => <p key={i.id}>{i.product_name} × {toInput(i.quantity)}</p>)}
+            </div>
+          ))}
+        </Drawer>
+      )}
     </div>
   )
 }

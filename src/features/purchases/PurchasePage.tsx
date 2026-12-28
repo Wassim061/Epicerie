@@ -1,3 +1,5 @@
+import { Tabs } from '../../components/ui/kit'
+import { DIVERS } from '../../db/db'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { lazy, Suspense, useState, type FormEvent } from 'react'
 import type { EpicerieDB, Product } from '../../db/db'
@@ -9,7 +11,28 @@ const BarcodeScanner = lazy(() => import('../products/BarcodeScanner'))
 const box = 'w-full rounded-xl border border-slate-300 bg-white px-3 py-3'
 
 export default function PurchasePage({ db }: { db: EpicerieDB }) {
-  const products = useLiveQuery(() => db.products.filter((p) => !p.deleted_at).toArray(), [db]) ?? []
+  const [tab, setTab] = useState<'new' | 'history'>('new')
+  const history = useLiveQuery(async () => ({
+    purchases: (await db.purchases.toArray()).sort((a, b) => b.purchased_at.localeCompare(a.purchased_at)),
+    names: new Map((await db.products.toArray()).map((p) => [p.id, p.name])),
+  }), [db])
+  return (
+    <div className="space-y-3">
+      <Tabs tabs={[['new', 'Nouvel achat'], ['history', 'Historique']]} value={tab} onChange={setTab} />
+      {/* masqué plutôt que démonté : la saisie en cours est conservée */}
+      <div hidden={tab !== 'new'}><NewPurchase db={db} /></div>
+      {tab === 'history' && (history?.purchases.length ? history.purchases.map((a) => (
+        <details key={a.id} className="rounded-2xl bg-white p-3 shadow-sm">
+          <summary className="flex cursor-pointer justify-between gap-3"><span>{new Date(a.purchased_at).toLocaleString('fr', { dateStyle: 'short', timeStyle: 'short' })}</span><b>{formatMoney(a.total)}</b></summary>
+          {a.purchase_items.map((i, n) => <p key={n} className="text-sm">{history.names.get(i.product_id) ?? 'Produit supprimé'} × {i.quantity}</p>)}
+        </details>
+      )) : <p className="rounded-2xl bg-white p-6 text-center text-slate-500">Aucun achat enregistré.</p>)}
+    </div>
+  )
+}
+
+function NewPurchase({ db }: { db: EpicerieDB }) {
+  const products = useLiveQuery(() => db.products.filter((p) => !p.deleted_at && p.name !== DIVERS).toArray(), [db]) ?? []
   const [lines, setLines] = useState<PurchaseLine[]>([])
   const [productId, setProductId] = useState('')
   const [quantity, setQuantity] = useState('1')
@@ -48,11 +71,6 @@ export default function PurchasePage({ db }: { db: EpicerieDB }) {
 
   async function validate() {
     try {
-<<<<<<< HEAD
-      await savePurchase(db, lines, null)
-      setLines([])
-      setMessage('Livraison enregistrée.')
-=======
       // Un seul produit : inutile de l'ajouter d'abord à la liste.
       if (productId && !current) return setMessage('Vérifiez la quantité et le prix d’achat.')
       await savePurchase(db, current ? [...lines, current] : lines, null)
@@ -61,7 +79,6 @@ export default function PurchasePage({ db }: { db: EpicerieDB }) {
       setQuantity('1')
       setExpiry('')
       setMessage('✓ Achat enregistré, stock mis à jour.')
->>>>>>> origin/modifications-caisse
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Enregistrement impossible.')
     }

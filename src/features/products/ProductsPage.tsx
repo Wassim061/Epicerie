@@ -1,3 +1,4 @@
+import { DIVERS } from '../../db/db'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import type { EpicerieDB, Product } from '../../db/db'
@@ -46,13 +47,13 @@ export default function ProductsPage({ db }: { db: EpicerieDB }) {
 
   const query = normalize(search.trim())
   const products = (all ?? [])
-    .filter((p) => !p.deleted_at && (normalize(p.name).includes(query) || (p.barcode ?? '').includes(query)))
+    .filter((p) => !p.deleted_at && p.name !== DIVERS && (normalize(p.name).includes(query) || (p.barcode ?? '').includes(query)))
     .filter((p) => !category || p.quantity <= p.min_stock)
     .sort((a, b) => sort === 'stock' ? a.quantity - b.quantity : sort === 'price' ? a.sale_price - b.sale_price : a.name.localeCompare(b.name, 'fr'))
 
   function scanned(code: string) {
     setScanning(false)
-    const found = (all ?? []).find((p) => !p.deleted_at && p.barcode === code)
+    const found = (all ?? []).find((p) => !p.deleted_at && p.name !== DIVERS && p.barcode === code)
     if (found) setEditing({ product: found, barcode: code })
     else setEditing({ product: null, barcode: code })
   }
@@ -119,7 +120,7 @@ export default function ProductsPage({ db }: { db: EpicerieDB }) {
           {catalogError && <p role="alert" className="text-sm text-red-700">{catalogError}</p>}
           {!catalogError && !catalog.length && <p className="text-sm text-slate-600">Aucun résultat.</p>}
           <ul className="space-y-2">
-            {catalog.filter((c) => !(all ?? []).some((p) => !p.deleted_at && p.barcode === c.code_barre)).map((c) => (
+            {catalog.filter((c) => !(all ?? []).some((p) => !p.deleted_at && p.name !== DIVERS && p.barcode === c.code_barre)).map((c) => (
               <li key={c.code_barre} className="flex items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-sm">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{c.designation}</span>

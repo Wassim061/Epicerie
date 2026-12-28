@@ -57,6 +57,9 @@ export class EpicerieDB extends Dexie {
     this.version(3).stores({ suppliers: 'id', customers: 'id', movements: 'id, occurred_at', purchases: 'id' })
     this.version(4).stores({ lots: 'id' })
     this.version(5).stores({ payments: 'id' })
+    // Le stock ne descend jamais sous 0.
+    this.products.hook('creating', (_key, p) => { p.quantity = Math.max(p.quantity, 0) })
+    this.products.hook('updating', (changes) => ((changes as { quantity?: number }).quantity ?? 0) < 0 ? { quantity: 0 } : undefined)
   }
 }
 
@@ -70,3 +73,6 @@ export function getDb(userId: string, storeId: string): EpicerieDB {
   }
   return db
 }
+
+/** Produit technique qui porte les articles sans code-barres (pain...). Masqué des listes. */
+export const DIVERS = 'Article sans code-barres'
