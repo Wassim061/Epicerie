@@ -189,20 +189,34 @@ export function SalePage({ db }: { db: EpicerieDB }) {
               <button type="button" className="rounded-xl bg-white py-3 font-semibold text-emerald-800"
                 onClick={() => { setCreating({ barcode: unknown }); setUnknown(''); setScanning(false) }}>+ Ajouter ce produit</button>
             )}
-            <div className="min-h-16 flex-1 space-y-1 overflow-y-auto rounded-xl bg-white p-2 text-slate-900">
-
-              {!count && <p className="text-center text-slate-500">Panier vide</p>}
+            <div className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto rounded-2xl bg-white px-3 text-slate-900">
+              {!count && <p className="py-6 text-center text-slate-500">Scannez un produit pour commencer.</p>}
               {[...lines].reverse().map((l) => (
-                <p key={l.id} className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate">{l.product?.name} × {l.text}</span>
-                  <b>{formatMoney(subtotal(l.quantity, l.product?.sale_price ?? 0))}</b>
-                  {l.product && <button type="button" className="text-sm text-emerald-800 underline" onClick={() => void changePrice(l.product!)}>Prix</button>}
-                  <button type="button" aria-label="Retirer" className="h-9 w-9 text-red-700"
-                    onClick={() => setCart((c) => Object.fromEntries(Object.entries(c).filter(([id]) => id !== l.id)))}>✕</button>
-                </p>
+                <div key={l.id} className="space-y-1 py-2">
+                  <div className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate font-semibold">{l.product?.name}</span>
+                    <button type="button" aria-label="Retirer" className="h-9 w-9 text-red-700"
+                      onClick={() => setCart((c) => Object.fromEntries(Object.entries(c).filter(([id]) => id !== l.id)))}>✕</button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button type="button" aria-label="Diminuer" disabled={l.quantity <= 1} className="h-11 w-11 rounded-xl border border-slate-300 text-xl disabled:opacity-40"
+                      onClick={() => setCart((c) => ({ ...c, [l.id]: toInput(l.quantity - 1) }))}>−</button>
+                    <input aria-label={`Quantité de ${l.product?.name}`} inputMode="decimal" className="h-11 w-14 rounded-xl border border-slate-300 text-center font-semibold"
+                      value={l.text} onFocus={(e) => e.target.select()} onChange={(e) => setCart((c) => ({ ...c, [l.id]: e.target.value }))} />
+                    <button type="button" aria-label="Augmenter" className="h-11 w-11 rounded-xl bg-emerald-700 text-xl text-white"
+                      onClick={() => setCart((c) => ({ ...c, [l.id]: toInput(l.quantity + 1) }))}>+</button>
+                    <span className="flex-1 text-right">
+                      <b className="block">{formatMoney(subtotal(l.quantity, l.product?.sale_price ?? 0))}</b>
+                      {l.product && <button type="button" className="text-xs text-emerald-800 underline" onClick={() => void changePrice(l.product!)}>Modifier le prix</button>}
+                    </span>
+                  </div>
+                </div>
+              ))}
+              {free.map((f, i) => (
+                <p key={i} className="flex justify-between py-2"><span>{f.name}</span><b>{formatMoney(f.price)}</b></p>
               ))}
             </div>
-            <p className="flex justify-between text-xl font-bold"><span>Total</span><span>{formatMoney(total)}</span></p>
+            <p className="flex items-baseline justify-between px-1"><span>Total</span><span className="text-2xl font-bold">{formatMoney(total)}</span></p>
           </BarcodeScanner>
         </Suspense>
       )}

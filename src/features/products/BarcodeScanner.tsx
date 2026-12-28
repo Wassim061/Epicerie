@@ -95,23 +95,27 @@ export default function BarcodeScanner({ onDetected, onClose, continuous, status
   }, [])
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col gap-2 bg-black p-4 text-white">
-      <p className="text-center">Placez le code-barres et ses chiffres dans le carré</p>
-      <div className="flex min-h-0 flex-1 items-center justify-center">
-        <div className={`relative aspect-square w-full overflow-hidden rounded-2xl border-4 ${children ? 'max-w-[min(100%,32vh)]' : 'max-w-[min(100%,50vh)]'} ${tone === 'error' ? 'border-red-500' : 'border-emerald-400'}`}>
-          <video ref={video} muted playsInline autoPlay className="h-full w-full object-cover" />
-          <div className="pointer-events-none absolute inset-x-6 top-1/2 h-0.5 bg-red-500" />
+    <div role="dialog" aria-label="Scanner" className="fixed inset-0 z-50 !m-0 flex flex-col gap-3 bg-slate-950 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] text-white">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold">Scanner</h2>
+          <p className="text-xs text-slate-300">Placez le code-barres sur la ligne rouge</p>
         </div>
+        <button type="button" onClick={onClose} className="min-h-11 rounded-xl bg-white px-4 font-semibold text-slate-900">{continuous ? 'Terminer' : 'Fermer'}</button>
+      </div>
+      {/* hauteur fixe : la caméra ne peut plus recouvrir le reste */}
+      <div className={`relative w-full shrink-0 overflow-hidden rounded-2xl border-2 ${children ? 'h-[26dvh]' : 'h-[45dvh]'} ${tone === 'error' ? 'border-red-500' : 'border-emerald-400'}`}>
+        <video ref={video} muted playsInline autoPlay className="absolute inset-0 h-full w-full object-cover" />
+        <div className="pointer-events-none absolute inset-x-8 top-1/2 h-0.5 bg-red-500" />
       </div>
       {error && <p role="alert" className="text-center text-amber-300">{error}</p>}
-      {status && <p role="status" className={`rounded-xl py-2 text-center font-semibold ${tone === 'ok' ? 'bg-emerald-600' : tone === 'error' ? 'bg-red-600' : 'bg-white/15'}`}>{status}</p>}
-      {children}
+      {status && <p role="status" className={`rounded-xl px-3 py-2 text-center text-sm font-semibold ${tone === 'ok' ? 'bg-emerald-600' : tone === 'error' ? 'bg-red-600' : 'bg-white/15'}`}>{status}</p>}
+      {children ?? <div className="flex-1" />}
       <div className="flex gap-2">
-        <input inputMode="numeric" placeholder="Ou tapez le code" className="min-w-0 flex-1 rounded-xl bg-white px-3 py-3 text-slate-900" value={manual} onChange={(e) => setManual(e.target.value)}
+        <input inputMode="numeric" aria-label="Code-barres" placeholder="Ou tapez le code" className="min-h-11 min-w-0 flex-1 rounded-xl bg-white px-3 text-slate-900" value={manual} onChange={(e) => setManual(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (manual.trim()) callback.current(manual.trim()) } }} />
-        <button type="button" disabled={!manual.trim()} onClick={() => callback.current(manual.trim())} className="rounded-xl bg-emerald-600 px-5 disabled:opacity-50">OK</button>
+        <button type="button" disabled={!manual.trim()} onClick={() => callback.current(manual.trim())} className="rounded-xl bg-emerald-600 px-5 font-semibold disabled:opacity-50">OK</button>
       </div>
-      <button type="button" onClick={onClose} className="rounded-xl bg-white py-3 font-semibold text-slate-900">{continuous ? 'Terminer' : 'Fermer'}</button>
     </div>
   )
 }
