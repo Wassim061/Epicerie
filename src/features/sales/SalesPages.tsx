@@ -1,11 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { lazy, Suspense, useRef, useState } from 'react'
+import { useEffect, lazy, Suspense, useRef, useState } from 'react'
 import type { EpicerieDB } from '../../db/db'
 import { Flip, gsap, useGSAP } from '../../app/gsap'
 import Button from '../../components/ui/Button'
 import { formatMoney, parseMoney, parseQuantity, toInput } from '../../lib/money'
 import { saveSale, subtotal } from './actions'
 import TodaySales from './TodaySales'
+import ProductForm from '../products/ProductForm'
+import { searchCatalog, type CatalogItem } from '../products/catalog'
 import { beep, unlockSound } from '../../lib/beep'
 
 const BarcodeScanner = lazy(() => import('../products/BarcodeScanner'))
@@ -20,6 +22,9 @@ export function SalePage({ db }: { db: EpicerieDB }) {
   const [discount, setDiscount] = useState('')
   const [received, setReceived] = useState('')
   const [method, setMethod] = useState('Espèces')
+  const [unknown, setUnknown] = useState('') // code scanné absent du magasin
+  const [creating, setCreating] = useState<{ barcode: string; item?: CatalogItem } | null>(null)
+  const [hits, setHits] = useState<CatalogItem[]>([])
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
   const [scanning, setScanning] = useState(false)
@@ -61,6 +66,7 @@ export function SalePage({ db }: { db: EpicerieDB }) {
     setDone('')
     const p = products.find((x) => x.barcode === code)
     beep(Boolean(p))
+    setUnknown(p ? '' : code)
     if (!p) return setScanInfo({ text: `✕ Code inconnu : ${code}`, tone: 'error' })
     setError('')
     add(p.id)
@@ -79,16 +85,49 @@ export function SalePage({ db }: { db: EpicerieDB }) {
     }
   }
 
+  // Recherche aussi dans le catalogue commun (après une courte pause de frappe).
+  useEffect(() => {
+    setHits([])
+    if (q.length < 3) return
+    let active = true
+    const timer = setTimeout(() => {
+      searchCatalog(q).then((list) => { if (active) setHits(list) }).catch(() => {})
+    }, 400)
+    return () => { active = false; clearTimeout(timer) }
+  }, [q])
+  const newHits = hits.filter((h) => !products.some((p) => p.barcode === h.code_barre)).slice(0, 8)
+
+  if (creating) {
+    return <ProductForm db={db} product={null} initialBarcode={creating.barcode} initialItem={creating.item}
+      onClose={(id) => { setCreating(null); if (id) { add(id); setSearch('') } }} />
+  }
+
   return (
     <div ref={root} className="space-y-3">
       {done && !lines.length && <p role="status" className="rounded-xl bg-emerald-100 p-4 font-semibold text-emerald-900">✓ {done}</p>}
       <div className="flex gap-2">
         <input type="search" aria-label="Rechercher" placeholder="Nom ou code-barres" className={`${box} min-w-0 flex-1`} value={search} onChange={(e) => setSearch(e.target.value)} />
-        <Button onClick={() => { unlockSound(); setScanInfo({ text: '' }); setScanning(true) }}>Scanner</Button>
+        <Button onClick={() => { unlockSound(); setUnknown(''); setScanInfo({ text: '' }); setScanning(true) }}>Scanner</Button>
       </div>
+      {q.length >= 3 && (
+        <div className="space-y-1">
+          {newHits.map((h) => (
+            <button type="button" key={h.code_barre} className="block w-full rounded-xl border border-dashed border-emerald-700 bg-white p-3 text-left text-sm"
+              onClick={() => setCreating({ barcode: h.code_barre, item: h })}>+ {h.designation} <span className="text-slate-500">(catalogue)</span></button>
+          ))}
+          <button type="button" className="py-2 text-sm text-emerald-800 underline"
+            onClick={() => setCreating({ barcode: '', item: { code_barre: '', designation: search.trim(), prix_achat: null, prix_vente: null } })}>
+            + Créer « {search.trim()} » sans code-barres
+          </button>
+        </div>
+      )}
       {scanning && (
         <Suspense fallback={null}>
           <BarcodeScanner onClose={() => setScanning(false)} onDetected={scanned} continuous status={scanInfo.text} tone={scanInfo.tone}>
+            {unknown && (
+              <button type="button" className="rounded-xl bg-white py-3 font-semibold text-emerald-800"
+                onClick={() => { setCreating({ barcode: unknown }); setUnknown(''); setScanning(false) }}>+ Ajouter ce produit</button>
+            )}
             <div className="min-h-16 flex-1 space-y-1 overflow-y-auto rounded-xl bg-white p-2 text-slate-900">
               {!lines.length && <p className="text-center text-slate-500">Panier vide</p>}
               {[...lines].reverse().map((l) => (

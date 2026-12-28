@@ -4,6 +4,7 @@ import type { EpicerieDB, Product } from '../../db/db'
 import Button from '../../components/ui/Button'
 import { formatMoney, toInput } from '../../lib/money'
 import ProductForm from './ProductForm'
+import { deleteProduct } from './actions'
 
 const BarcodeScanner = lazy(() => import('./BarcodeScanner'))
 
@@ -33,7 +34,7 @@ export default function ProductsPage({ db }: { db: EpicerieDB }) {
     setScanning(false)
     const found = (all ?? []).find((p) => !p.deleted_at && p.barcode === code)
     if (found) setEditing({ product: found, barcode: code })
-    else setSearch(code)
+    else setEditing({ product: null, barcode: code })
   }
 
   const unknownBarcode = /^\d{6,}$/.test(search.trim()) && products.length === 0 ? search.trim() : ''
@@ -84,6 +85,10 @@ export default function ProductsPage({ db }: { db: EpicerieDB }) {
               </span>
               <span className="shrink-0 font-semibold text-emerald-800">{formatMoney(p.sale_price)}</span>
             </button>
+            <div className="flex justify-end gap-4 px-4 text-sm">
+              <button type="button" className="py-2 text-emerald-800 underline" onClick={() => setEditing({ product: p, barcode: '' })}>Modifier</button>
+              <button type="button" className="py-2 text-red-700 underline" onClick={() => { if (window.confirm(`Supprimer « ${p.name} » ?`)) void deleteProduct(db, p.id) }}>Supprimer</button>
+            </div>
           </li>
         ))}
       </ul>
