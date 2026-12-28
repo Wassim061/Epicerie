@@ -1,3 +1,4 @@
+import AccountsAdmin from './settings/AccountsAdmin'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState } from 'react'
 import { gsap, useGSAP } from '../app/gsap'
@@ -96,6 +97,7 @@ export default function Workspace({ identity, store }: { identity: Identity; sto
           {tab === 'settings' && (
             <>
               <StoreSettings db={db} name={name} onSaved={(n) => { setName(n); writeCache(`epicerie-store:${identity.userId}`, { ...store, name: n }) }} />
+              <AccountsAdmin />
               <PasswordPanel email={identity.email} />
               <AdminPanel />
               <AccountPanel email={identity.email} pending={pending} />

@@ -23,7 +23,14 @@ export default function AuthScreen() {
       : await supabase.auth.signInWithPassword(credentials)
     setBusy(false)
     if (error) setMessage(authErrorMessage(error))
+    else if (signUp && data.user && !data.user.identities?.length) setMessage('Cet e-mail a déjà un compte.')
     else if (!data.session) setMessage('Compte créé. Ouvrez l’e-mail de confirmation, puis connectez-vous.')
+  }
+
+  async function forgot() {
+    if (!supabase || !email.trim()) return setMessage('Écrivez d’abord votre e-mail.')
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin })
+    setMessage(error ? authErrorMessage(error) : 'Si ce compte existe, un e-mail de réinitialisation a été envoyé.')
   }
 
   return (
@@ -75,7 +82,7 @@ export default function AuthScreen() {
         >
           {signUp ? "J'ai déjà un compte" : 'Créer un compte'}
         </button>
-        {!signUp && <p className="text-center text-sm text-slate-600">Mot de passe oublié ? Contactez l’administrateur.</p>}
+        {!signUp && <button type="button" onClick={() => void forgot()} className="w-full py-2 text-sm text-slate-600 underline">Mot de passe oublié ?</button>}
       </form>
       {!online && <SupabaseStatus />}
     </div>

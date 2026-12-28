@@ -1,8 +1,11 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import ConnectionBadge from './components/ConnectionBadge'
 import InstallButton from './components/InstallButton'
 import SupabaseStatus from './components/SupabaseStatus'
 import UpdateBanner from './components/UpdateBanner'
+import AccountGate from './features/auth/AccountGate'
+import NewPassword from './features/auth/NewPassword'
+import AccountsAdmin from './features/settings/AccountsAdmin'
 import AuthScreen from './features/auth/AuthScreen'
 import CreateStoreScreen from './features/auth/CreateStoreScreen'
 import { useAuth, type Identity } from './features/auth/useAuth'
@@ -55,6 +58,7 @@ function Home({ identity }: { identity: Identity }) {
         </div>
       )}
       {state.status === 'none' && <CreateStoreScreen onCreated={save} />}
+      {state.status !== 'loading' && <AccountsAdmin />}
       {state.status !== 'loading' && <AdminPanel />}
       {state.status !== 'loading' && <PasswordPanel email={identity.email} />}
       {state.status !== 'loading' && <AccountPanel email={identity.email} />}
@@ -62,8 +66,13 @@ function Home({ identity }: { identity: Identity }) {
   )
 }
 
+// Lu au chargement, avant que Supabase ne nettoie l'adresse.
+const isRecovery = window.location.hash.includes('type=recovery')
+
 export default function App() {
   const identity = useAuth()
+
+  const [recovery, setRecovery] = useState(isRecovery)
 
   if (supabaseConfigError) {
     return (
@@ -80,5 +89,6 @@ export default function App() {
     )
   }
   // key : un changement de compte repart d'un écran vierge.
-  return <Home key={identity.userId} identity={identity} />
+  if (recovery) return <NewPassword onDone={() => setRecovery(false)} />
+  return <AccountGate key={identity.userId} userId={identity.userId}><Home identity={identity} /></AccountGate>
 }
