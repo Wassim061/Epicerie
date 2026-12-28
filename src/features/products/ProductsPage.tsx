@@ -123,7 +123,7 @@ export default function ProductsPage({ db }: { db: EpicerieDB }) {
               <li key={c.code_barre} className="flex items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-sm">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{c.designation}</span>
-                  <span className="block text-sm text-slate-600">Stock : 0 · {suggestPrice(c).sale} DA{suggestPrice(c).estimated && ' (estimé)'}</span>
+                  <span className="block text-sm text-slate-600">Stock : 0 · {suggestPrice(c).sale} DA</span>
                 </span>
                 <button type="button" className="py-2 text-sm text-emerald-800 underline" onClick={() => setEditing({ product: null, barcode: c.code_barre, item: c })}>Modifier</button>
               </li>

@@ -1,13 +1,15 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, lazy, Suspense, useRef, useState } from 'react'
-import type { EpicerieDB } from '../../db/db'
+import type { EpicerieDB, Product } from '../../db/db'
 import { Flip, gsap, useGSAP } from '../../app/gsap'
 import Button from '../../components/ui/Button'
 import { formatMoney, parseMoney, parseQuantity, toInput } from '../../lib/money'
 import { saveSale, subtotal } from './actions'
 import TodaySales from './TodaySales'
 import ProductForm from '../products/ProductForm'
-import { searchCatalog, type CatalogItem } from '../products/catalog'
+import { saveProduct } from '../products/actions'
+import { suggestPrice } from '../products/estimate'
+import { findInCatalog, searchCatalog, type CatalogItem } from '../products/catalog'
 import { beep, unlockSound } from '../../lib/beep'
 
 const BarcodeScanner = lazy(() => import('../products/BarcodeScanner'))
@@ -62,12 +64,55 @@ export function SalePage({ db }: { db: EpicerieDB }) {
   const total = lines.reduce((s, l) => s + subtotal(l.quantity, l.product?.sale_price ?? 0), 0) - Math.max(reduction, 0)
   const paid = parseMoney(received) ?? 0
 
+  const pending = useRef(new Set<string>()) // évite de créer deux fois le même produit
+
+  // Produit du catalogue jamais vendu ici : enregistré avec stock 0, puis mis au panier.
+  async function addFromCatalog(item: CatalogItem, code: string) {
+    if (pending.current.has(code)) return
+    pending.current.add(code)
+    try {
+      const price = suggestPrice(item)
+      const existing = await db.products.filter((p) => !p.deleted_at && p.barcode === code).first()
+      const id = existing?.id ?? await saveProduct(db, {
+        name: item.designation, barcode: code, category_id: null,
+        purchase_price: parseMoney(price.purchase) ?? 0, sale_price: parseMoney(price.sale) ?? 0,
+        quantity: 0, min_stock: 0, expiry_date: '',
+      }, null)
+      add(id)
+      setSearch('')
+      beep(true)
+      setScanInfo({ text: `✓ ${item.designation} · ${price.sale} DA`, tone: 'ok' })
+    } catch (e) {
+      beep(false)
+      setError(e instanceof Error ? e.message : 'Ajout impossible.')
+    } finally {
+      pending.current.delete(code)
+    }
+  }
+
+  async function changePrice(product: Product) {
+    const text = window.prompt(`Prix de vente (DA) : ${product.name}`, toInput(product.sale_price / 100))
+    if (text === null) return
+    const price = parseMoney(text)
+    if (price === null) return window.alert('Prix invalide.')
+    await saveProduct(db, { ...product, barcode: product.barcode ?? '', sale_price: price, expiry_date: '' }, product)
+  }
+
   function scanned(code: string) {
     setDone('')
     const p = products.find((x) => x.barcode === code)
-    beep(Boolean(p))
-    setUnknown(p ? '' : code)
-    if (!p) return setScanInfo({ text: `✕ Code inconnu : ${code}`, tone: 'error' })
+    setUnknown('')
+    if (!p) {
+      setScanInfo({ text: `Recherche : ${code}…` })
+      void findInCatalog(code).then((item) => {
+        if (item) return addFromCatalog(item, code)
+        beep(false)
+        setUnknown(code)
+        setScanInfo({ text: `✕ Code inconnu (ou pas d’Internet) : ${code}`, tone: 'error' })
+      }).catch(() => { beep(false); setUnknown(code); setScanInfo({ text: '✕ Catalogue inaccessible', tone: 'error' }) })
+      return
+    }
+    beep(true)
     setError('')
     add(p.id)
     setScanInfo({ text: `✓ ${p.name} · ${formatMoney(p.sale_price)}`, tone: 'ok' })
@@ -113,7 +158,7 @@ export function SalePage({ db }: { db: EpicerieDB }) {
         <div className="space-y-1">
           {newHits.map((h) => (
             <button type="button" key={h.code_barre} className="block w-full rounded-xl border border-dashed border-emerald-700 bg-white p-3 text-left text-sm"
-              onClick={() => setCreating({ barcode: h.code_barre, item: h })}>+ {h.designation} <span className="text-slate-500">(catalogue)</span></button>
+              onClick={() => void addFromCatalog(h, h.code_barre)}>+ {h.designation} <span className="text-slate-500">(catalogue)</span></button>
           ))}
           <button type="button" className="py-2 text-sm text-emerald-800 underline"
             onClick={() => setCreating({ barcode: '', item: { code_barre: '', designation: search.trim(), prix_achat: null, prix_vente: null } })}>
@@ -134,6 +179,7 @@ export function SalePage({ db }: { db: EpicerieDB }) {
                 <p key={l.id} className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate">{l.product?.name} × {l.text}</span>
                   <b>{formatMoney(subtotal(l.quantity, l.product?.sale_price ?? 0))}</b>
+                  {l.product && <button type="button" className="text-sm text-emerald-800 underline" onClick={() => void changePrice(l.product!)}>Prix</button>}
                   <button type="button" aria-label="Retirer" className="h-9 w-9 text-red-700"
                     onClick={() => setCart((c) => Object.fromEntries(Object.entries(c).filter(([id]) => id !== l.id)))}>✕</button>
                 </p>

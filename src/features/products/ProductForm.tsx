@@ -41,7 +41,6 @@ export default function ProductForm({ db, product, initialBarcode, initialItem, 
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const [estimated, setEstimated] = useState(initial?.estimated ?? false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<CatalogItem[]>([])
 
@@ -56,7 +55,6 @@ export default function ProductForm({ db, product, initialBarcode, initialItem, 
       const price = suggestPrice(item)
       setPurchase((old) => old || price.purchase)
       setSale((old) => old || price.sale)
-      setEstimated(price.estimated)
     })
     return () => { active = false }
   }, [barcode, product])
@@ -139,7 +137,7 @@ export default function ProductForm({ db, product, initialBarcode, initialItem, 
             <button type="button" key={r.code_barre} className="block w-full rounded-lg bg-white p-2 text-left text-sm"
               onClick={() => {
                 const price = suggestPrice(r)
-                setName(r.designation); setBarcode(r.code_barre); setPurchase(price.purchase); setSale(price.sale); setEstimated(price.estimated); setResults([])
+                setName(r.designation); setBarcode(r.code_barre); setPurchase(price.purchase); setSale(price.sale); setResults([])
               }}>
               {r.designation} <span className="text-slate-500">· {r.code_barre}</span>
             </button>
@@ -157,7 +155,6 @@ export default function ProductForm({ db, product, initialBarcode, initialItem, 
         <Field label={product ? 'Stock (correction)' : 'Quantité en stock'} inputMode="decimal" placeholder="0" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
         <Field label="Alerte stock ≤ (facultatif)" inputMode="decimal" value={minStock} onChange={(e) => setMinStock(e.target.value)} />
       </div>
-      {estimated && <p className="rounded-xl bg-amber-100 p-3 text-sm font-semibold text-amber-900">⚠ Prix estimés, pas réels : corrigez-les avant d’enregistrer.</p>}
       {message && (
         <p role="alert" className="text-sm text-red-700">
           {message}
