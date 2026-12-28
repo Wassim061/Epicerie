@@ -1,8 +1,7 @@
-import { useLiveQuery } from 'dexie-react-hooks'
 import { lazy, Suspense, useEffect, useState, type FormEvent, type InputHTMLAttributes } from 'react'
 import type { EpicerieDB, Product } from '../../db/db'
 import { parseMoney, parseQuantity, toInput } from '../../lib/money'
-import { addCategory, deleteProduct, saveProduct } from './actions'
+import { deleteProduct, saveProduct } from './actions'
 import { findInCatalog, searchCatalog, type CatalogItem } from './catalog'
 import { suggestPrice } from './estimate'
 import { declareLoss, type LossType } from '../stock/actions'
@@ -30,11 +29,8 @@ interface Props {
 
 export default function ProductForm({ db, product, initialBarcode, initialItem, onClose }: Props) {
   const initial = initialItem ? suggestPrice(initialItem) : null
-  const categories = useLiveQuery(() => db.categories.toArray(), [db]) ?? []
   const [name, setName] = useState(product?.name ?? initialItem?.designation ?? '')
   const [barcode, setBarcode] = useState(product?.barcode ?? initialBarcode)
-  const [categoryId, setCategoryId] = useState(product?.category_id ?? '')
-  const [newCategory, setNewCategory] = useState('')
   const [purchase, setPurchase] = useState(product ? toInput(product.purchase_price / 100) : initial?.purchase ?? '')
   const [sale, setSale] = useState(product ? toInput(product.sale_price / 100) : initial?.sale ?? '')
   const [quantity, setQuantity] = useState(product ? toInput(product.quantity) : '')
@@ -97,7 +93,7 @@ export default function ProductForm({ db, product, initialBarcode, initialItem, 
         {
           name,
           barcode,
-          category_id: categoryId || null,
+          category_id: product?.category_id ?? null,
           purchase_price: purchasePrice,
           sale_price: salePrice,
           quantity: amount,
@@ -122,12 +118,6 @@ export default function ProductForm({ db, product, initialBarcode, initialItem, 
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Enregistrement impossible.')
     }
-  }
-
-  async function createCategory() {
-    if (!newCategory.trim()) return
-    setCategoryId(await addCategory(db, newCategory))
-    setNewCategory('')
   }
 
   async function remove() {
@@ -161,35 +151,13 @@ export default function ProductForm({ db, product, initialBarcode, initialItem, 
       <button type="button" onClick={() => setScanning(true)} className="w-full rounded-xl border border-emerald-700 py-3 text-emerald-800">
         Scanner le code-barres
       </button>
-      <label className="block text-sm font-medium">
-        Catégorie
-        <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={inputClass}>
-          <option value="">Sans catégorie</option>
-          {categories
-            .filter((c) => !c.deleted_at)
-            .map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-        </select>
-      </label>
-      <div className="flex items-end gap-2">
-        <div className="flex-1">
-          <Field label="Nouvelle catégorie" maxLength={80} value={newCategory} onChange={(e) => setNewCategory(e.target.value)} />
-        </div>
-        <button type="button" onClick={() => void createCategory()} disabled={!newCategory.trim()} className="rounded-xl bg-slate-200 px-4 py-3 disabled:opacity-50">
-          Ajouter
-        </button>
-      </div>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Prix d'achat (facultatif)" inputMode="decimal" value={purchase} onChange={(e) => setPurchase(e.target.value)} />
         <Field label="Prix de vente (DA)" required inputMode="decimal" value={sale} onChange={(e) => setSale(e.target.value)} />
-        {product && <Field label="Stock (correction)" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} />}
+        <Field label={product ? 'Stock (correction)' : 'Quantité en stock'} inputMode="decimal" placeholder="0" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
         <Field label="Alerte stock ≤ (facultatif)" inputMode="decimal" value={minStock} onChange={(e) => setMinStock(e.target.value)} />
       </div>
       {estimated && <p className="rounded-xl bg-amber-100 p-3 text-sm font-semibold text-amber-900">⚠ Prix estimés, pas réels : corrigez-les avant d’enregistrer.</p>}
-      {!product && <p className="text-sm text-slate-600">La quantité et la date d’expiration se saisissent ensuite dans « Achat ».</p>}
       {message && (
         <p role="alert" className="text-sm text-red-700">
           {message}

@@ -3,7 +3,6 @@ import { useState } from 'react'
 import type { Contact, EpicerieDB } from '../../db/db'
 import { formatMoney, parseMoney, parseQuantity, toInput } from '../../lib/money'
 import { moveStock, queue } from './actions'
-import { addCategory } from '../products/actions'
 
 const box = 'w-full rounded-xl border border-slate-300 bg-white px-3 py-3'
 const card = 'rounded-2xl bg-white p-4 text-sm shadow-sm'
@@ -125,35 +124,10 @@ export function ContactsPage({ db, kind }: { db: EpicerieDB; kind: 'customers' |
 
 export function StoreSettings({ db, name, onSaved }: { db: EpicerieDB; name: string; onSaved: (name: string) => void }) {
   const [value, setValue] = useState(name)
-  const [category, setCategory] = useState('')
-  const categories = useLiveQuery(() => db.categories.filter((c) => !c.deleted_at).toArray(), [db]) ?? []
   return (
     <section className={`${card} space-y-2`}>
       <input aria-label="Nom de l’épicerie" className={box} value={value} maxLength={80} onChange={(e) => setValue(e.target.value)} />
       <button type="button" className={main} onClick={() => { if (value.trim()) void queue(db, 'update_store', { name: value.trim() }).then(() => onSaved(value.trim())) }}>Enregistrer le nom</button>
-      <h2 className="font-semibold">Catégories</h2>
-      <div className="flex gap-2">
-        <input aria-label="Nouvelle catégorie" placeholder="Nouvelle catégorie" maxLength={80} className={box} value={category} onChange={(e) => setCategory(e.target.value)} />
-        <button type="button" className="rounded-xl bg-emerald-700 px-4 text-white" onClick={() => { if (category.trim()) void addCategory(db, category).then(() => setCategory('')) }}>Ajouter</button>
-      </div>
-      {categories.map((c) => (
-        <p key={c.id} className="flex justify-between gap-3">
-          <span>{c.name}</span>
-          <span className="flex gap-3">
-            <button type="button" className="underline" onClick={() => {
-              const next = window.prompt('Nouveau nom', c.name)?.trim()
-              if (next) void db.transaction('rw', db.categories, db.outbox, async () => { await db.categories.update(c.id, { name: next }); await queue(db, 'upsert_category', { id: c.id, name: next }) })
-            }}>Renommer</button>
-            <button type="button" className="text-red-700 underline" onClick={() => {
-              if (window.confirm(`Supprimer ${c.name} ?`)) void db.transaction('rw', db.categories, db.products, db.outbox, async () => {
-                await db.categories.delete(c.id)
-                await db.products.filter((p) => p.category_id === c.id).modify({ category_id: null })
-                await queue(db, 'delete_category', { id: c.id })
-              })
-            }}>Supprimer</button>
-          </span>
-        </p>
-      ))}
     </section>
   )
 }

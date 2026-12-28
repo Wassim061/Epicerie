@@ -17,6 +17,17 @@ export async function findInCatalog(code: string): Promise<CatalogItem | null> {
   return result?.data?.[0] ?? null
 }
 
+/** Catalogue par pages de 30, filtré par nom ou code-barres. */
+export async function listCatalog(text: string, page: number): Promise<CatalogItem[]> {
+  let query = table()
+  if (!query) return []
+  if (/^\d{6,}$/.test(text)) query = query.eq('code_barre', text)
+  else if (text) query = query.ilike('designation', `%${text}%`)
+  const result = await query.order('designation').order('code_barre').range(page * 30, page * 30 + 29)
+  if (result.error) throw new Error(`Catalogue indisponible : ${result.error.message}`)
+  return result.data
+}
+
 export async function searchCatalog(text: string): Promise<CatalogItem[]> {
   const result = await table()?.ilike('designation', `%${text}%`).order('designation').limit(15)
   if (result?.error) throw new Error('Catalogue indisponible (Internet ?).')
