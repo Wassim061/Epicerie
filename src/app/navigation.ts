@@ -1,12 +1,29 @@
-export const TABS = [
-  { id: 'sale', label: 'Vente', icon: 'M3 4h2l2 12h11l2-8H6M9 20h.01M17 20h.01' },
-  { id: 'purchase', label: 'Achat', icon: 'M12 3v12m0 0-4-4m4 4 4-4M4 21h16' },
-  { id: 'products', label: 'Produits', icon: 'M4 7l8-4 8 4v10l-8 4-8-4zM4 7l8 4 8-4M12 11v10' },
-  { id: 'stock', label: 'Stock', icon: 'M4 4h16v16H4zM4 12h16M10 8h4M10 16h4' },
-  { id: 'customers', label: 'Crédit', icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0' },
-  { id: 'stats', label: 'Bilan', icon: 'M5 21V11M12 21V4M19 21v-7' },
-  { id: 'alerts', label: 'Alertes', icon: 'M6 16V10a6 6 0 0 1 12 0v6l2 2H4zM10 21h4' },
-  { id: 'settings', label: 'Paramètres', icon: 'M4 7h16M4 17h16M9 4v6M15 14v6' },
-] as const
+import { Bell, BookUser, ChartNoAxesColumn, LayoutDashboard, Boxes, Package, Settings, ShoppingCart, Truck, type LucideIcon } from 'lucide-react'
 
-export type Tab = (typeof TABS)[number]['id']
+export type Tab = 'dashboard' | 'sale' | 'purchase' | 'products' | 'stock' | 'customers' | 'stats' | 'alerts' | 'settings'
+
+/** Ouvre un écran, avec une action facultative (ex. « new » : ouvrir le formulaire). */
+export type Go = (tab: Tab, intent?: string) => void
+
+export interface NavItem { id: Tab; label: string; icon: LucideIcon }
+
+export const NAV: { title: string; items: NavItem[] }[] = [
+  { title: 'Au quotidien', items: [
+    { id: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
+    { id: 'sale', label: 'Vente', icon: ShoppingCart },
+    { id: 'purchase', label: 'Achat', icon: Truck },
+    { id: 'customers', label: 'Crédit', icon: BookUser },
+  ] },
+  { title: 'Magasin', items: [
+    { id: 'products', label: 'Produits', icon: Package },
+    { id: 'stock', label: 'Stock', icon: Boxes },
+    { id: 'alerts', label: 'Alertes', icon: Bell },
+    { id: 'stats', label: 'Bilan', icon: ChartNoAxesColumn },
+  ] },
+  { title: 'Réglages', items: [{ id: 'settings', label: 'Paramètres', icon: Settings }] },
+]
+
+export const ITEMS = NAV.flatMap((g) => g.items)
+
+/** Barre du bas sur téléphone ; le reste s'ouvre avec « Plus ». */
+export const MOBILE_TABS: Tab[] = ['dashboard', 'products', 'sale', 'customers']

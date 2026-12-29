@@ -1,17 +1,10 @@
+import { Download } from 'lucide-react'
 import { useInstallPrompt } from '../lib/installPrompt'
+import { Button } from './ui/button'
 
 /** Affiché seulement quand Chrome autorise l'installation. */
 export default function InstallButton() {
   const { canInstall, install } = useInstallPrompt()
   if (!canInstall) return null
-
-  return (
-    <button
-      type="button"
-      onClick={() => void install()}
-      className="w-full rounded-xl bg-emerald-700 py-3 font-semibold text-white active:bg-emerald-800"
-    >
-      Installer l'application
-    </button>
-  )
+  return <Button variant="outline" className="w-full sm:w-auto" onClick={() => void install()}><Download />Installer l’application</Button>
 }

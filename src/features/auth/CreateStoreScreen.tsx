@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { BusyButton, Notice, TextField } from '../../components/shop/kit'
 import { supabase } from '../../lib/supabase'
 import { useOnlineStatus } from '../../lib/useOnlineStatus'
 import type { Store } from './useStore'
@@ -11,7 +12,7 @@ export default function CreateStoreScreen({ onCreated }: { onCreated: (store: St
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (!supabase || busy || !name.trim()) return
+    if (busy || !name.trim()) return
     setBusy(true)
     setMessage('')
     const { data, error } = await supabase.rpc('create_store', { p_name: name.trim() })
@@ -21,30 +22,10 @@ export default function CreateStoreScreen({ onCreated }: { onCreated: (store: St
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} className="space-y-4 rounded-2xl bg-white p-4 shadow-sm">
-      <h2 className="text-lg font-semibold">Votre magasin</h2>
-      <label className="block text-sm font-medium">
-        Nom du magasin
-        <input
-          required
-          maxLength={80}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-3 text-base"
-        />
-      </label>
-      {message && (
-        <p role="alert" className="text-sm text-red-700">
-          {message}
-        </p>
-      )}
-      <button
-        type="submit"
-        disabled={busy || !online || !name.trim()}
-        className="w-full rounded-xl bg-emerald-700 py-3 font-semibold text-white disabled:opacity-50"
-      >
-        {busy ? 'Création…' : 'Créer mon magasin'}
-      </button>
+    <form onSubmit={(e) => void submit(e)} className="space-y-4">
+      <TextField label="Nom du magasin" required maxLength={80} autoComplete="organization" value={name} onChange={(e) => setName(e.target.value)} />
+      {message && <Notice tone="danger">{message}</Notice>}
+      <BusyButton type="submit" size="lg" className="w-full" busy={busy} disabled={!online || !name.trim()}>Créer mon magasin</BusyButton>
     </form>
   )
 }

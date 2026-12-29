@@ -8,7 +8,7 @@ export interface CatalogItem {
   prix_estime?: boolean // prix de test généré
 }
 
-const table = () => supabase?.from('catalog').select('code_barre, designation, prix_achat, prix_vente, prix_estime')
+const table = () => supabase.from('catalog').select('code_barre, designation, prix_achat, prix_vente, prix_estime')
 
 /** Cherche un code-barres dans le catalogue commun (Internet requis). */
 export async function findInCatalog(code: string): Promise<CatalogItem | null> {

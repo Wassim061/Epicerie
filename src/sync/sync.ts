@@ -1,4 +1,5 @@
 import type { Category, Contact, EpicerieDB, Lot, Movement, Payment, Product, Purchase, Sale } from '../db/db'
+import type { Json } from '../integrations/supabase/types'
 import { supabase } from '../lib/supabase'
 
 export interface SyncStatus {
@@ -25,7 +26,7 @@ export function subscribeSync(listener: () => void) {
 
 /** Refuse d'envoyer les données d'un compte avec la session d'un autre. */
 async function assertSession(db: EpicerieDB) {
-  const { data } = await supabase!.auth.getSession()
+  const { data } = await supabase.auth.getSession()
   if (data.session?.user.id !== db.userId) throw new Error('Session expirée : reconnexion nécessaire.')
 }
 
@@ -34,10 +35,10 @@ async function push(db: EpicerieDB) {
   for (const op of operations) {
     await assertSession(db)
     // op_id rend l'envoi rejouable sans doublon.
-    const { error } = await supabase!.rpc('apply_operation', {
+    const { error } = await supabase.rpc('apply_operation', {
       p_op_id: op.op_id,
       p_type: op.type,
-      p_payload: op.payload,
+      p_payload: op.payload as Json,
     })
     if (error) {
       const message = error.message.includes('products_barcode_unique')
@@ -54,8 +55,8 @@ async function push(db: EpicerieDB) {
 async function fetchAll<T>(table: string, columns: string): Promise<T[]> {
   const rows: T[] = []
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase!
-      .from(table)
+    const { data, error } = await supabase
+      .from(table as 'products')
       .select(columns)
       .order('id')
       .range(from, from + 999)

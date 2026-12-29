@@ -14,12 +14,20 @@ function setDeferred(event: BeforeInstallPromptEvent | null) {
   listeners.forEach((listener) => listener())
 }
 
-// Écoute dès le chargement : l'événement peut arriver avant l'affichage de React.
-window.addEventListener('beforeinstallprompt', (event) => {
-  event.preventDefault()
-  setDeferred(event as BeforeInstallPromptEvent)
-})
-window.addEventListener('appinstalled', () => setDeferred(null))
+// Appelée par la page d'accueil : l'événement peut arriver avant l'affichage de l'application.
+export function listenForInstallPrompt() {
+  const offered = (event: Event) => {
+    event.preventDefault()
+    setDeferred(event as BeforeInstallPromptEvent)
+  }
+  const installed = () => setDeferred(null)
+  window.addEventListener('beforeinstallprompt', offered)
+  window.addEventListener('appinstalled', installed)
+  return () => {
+    window.removeEventListener('beforeinstallprompt', offered)
+    window.removeEventListener('appinstalled', installed)
+  }
+}
 
 function subscribe(listener: () => void) {
   listeners.add(listener)

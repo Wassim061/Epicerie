@@ -1,14 +1,16 @@
-import { Tabs } from '../../components/ui/kit'
-import { DIVERS } from '../../db/db'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { ChevronRight, PackagePlus, Plus, ScanBarcode, Truck, X } from 'lucide-react'
 import { lazy, Suspense, useState, type FormEvent } from 'react'
-import type { EpicerieDB, Product } from '../../db/db'
+import { toast } from 'sonner'
+import { EmptyState, Field, Notice, Panel, RowsSkeleton, Segmented, TextField } from '../../components/shop/kit'
+import ProductPicker from '../../components/shop/ProductPicker'
+import { Button } from '../../components/ui/button'
+import { DIVERS, type EpicerieDB, type Product } from '../../db/db'
 import { formatMoney, parseMoney, parseQuantity, toInput } from '../../lib/money'
 import ProductForm from '../products/ProductForm'
 import { savePurchase, type PurchaseLine } from './actions'
 
 const BarcodeScanner = lazy(() => import('../products/BarcodeScanner'))
-const box = 'w-full rounded-xl border border-slate-300 bg-white px-3 py-3'
 
 export default function PurchasePage({ db }: { db: EpicerieDB }) {
   const [tab, setTab] = useState<'new' | 'history'>('new')
@@ -17,16 +19,31 @@ export default function PurchasePage({ db }: { db: EpicerieDB }) {
     names: new Map((await db.products.toArray()).map((p) => [p.id, p.name])),
   }), [db])
   return (
-    <div className="space-y-3">
-      <Tabs tabs={[['new', 'Nouvel achat'], ['history', 'Historique']]} value={tab} onChange={setTab} />
+    <div className="space-y-4">
+      <Segmented label="Achats" className="sm:w-fit" options={[['new', 'Nouvel achat'], ['history', 'Historique']] as const} value={tab} onChange={setTab} />
       {/* masqué plutôt que démonté : la saisie en cours est conservée */}
       <div hidden={tab !== 'new'}><NewPurchase db={db} /></div>
-      {tab === 'history' && (history?.purchases.length ? history.purchases.map((a) => (
-        <details key={a.id} className="rounded-2xl bg-white p-3 shadow-sm">
-          <summary className="flex cursor-pointer justify-between gap-3"><span>{new Date(a.purchased_at).toLocaleString('fr', { dateStyle: 'short', timeStyle: 'short' })}</span><b>{formatMoney(a.total)}</b></summary>
-          {a.purchase_items.map((i, n) => <p key={n} className="text-sm">{history.names.get(i.product_id) ?? 'Produit supprimé'} × {i.quantity}</p>)}
-        </details>
-      )) : <p className="rounded-2xl bg-white p-6 text-center text-slate-500">Aucun achat enregistré.</p>)}
+      {tab === 'history' && (
+        <Panel flush>
+          {!history ? <RowsSkeleton /> : !history.purchases.length ? <EmptyState icon={Truck} title="Aucun achat enregistré" description="Chaque livraison saisie apparaît ici avec son détail." /> : (
+            <div className="divide-y">
+              {history.purchases.map((a) => (
+                <details key={a.id} className="group">
+                  <summary className="flex min-h-12 list-none items-center gap-3 px-4 py-2.5 text-sm hover:bg-muted/60 [&::-webkit-details-marker]:hidden">
+                    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+                    <span className="num">{new Date(a.purchased_at).toLocaleString('fr', { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                    <span className="hidden text-muted-foreground sm:inline">{a.purchase_items.length} produit{a.purchase_items.length > 1 ? 's' : ''}</span>
+                    <b className="num ml-auto font-medium">{formatMoney(a.total)}</b>
+                  </summary>
+                  <ul className="space-y-1 bg-muted/40 py-3 pr-4 pl-11 text-sm">
+                    {a.purchase_items.map((i, n) => <li key={n} className="flex justify-between gap-3"><span className="min-w-0">{history.names.get(i.product_id) ?? 'Produit supprimé'}</span><span className="num">× {toInput(i.quantity)}</span></li>)}
+                  </ul>
+                </details>
+              ))}
+            </div>
+          )}
+        </Panel>
+      )}
     </div>
   )
 }
@@ -78,65 +95,60 @@ function NewPurchase({ db }: { db: EpicerieDB }) {
       choose(undefined)
       setQuantity('1')
       setExpiry('')
-      setMessage('✓ Achat enregistré, stock mis à jour.')
+      setMessage('')
+      toast.success('Achat enregistré, stock mis à jour.')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Enregistrement impossible.')
     }
   }
 
-  if (creating !== null) {
-    return (
-      <ProductForm
-        db={db}
-        product={null}
-        initialBarcode={creating}
-        onClose={(id) => {
-          setCreating(null)
-          if (id) void db.products.get(id).then(choose)
-        }}
-      />
-    )
-  }
+  const sum = all.reduce((s, l) => s + Math.round(l.quantity * l.unitCost), 0)
+  const row = (l: PurchaseLine, key: number, draft: boolean) => (
+    <li key={key} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium break-words">{products.find((p) => p.id === l.productId)?.name}</span>
+        <span className="num block text-[13px] text-muted-foreground">{toInput(l.quantity)} × {formatMoney(l.unitCost)}{l.expiry && `, expire le ${new Date(`${l.expiry}T00:00`).toLocaleDateString('fr')}`}</span>
+      </span>
+      <span className="num font-medium">{formatMoney(Math.round(l.quantity * l.unitCost))}</span>
+      <Button variant="ghost" size="icon-sm" aria-label="Retirer" className="-mr-1.5 text-muted-foreground" onClick={() => { if (draft) choose(undefined); else setLines(lines.filter((_, j) => j !== key)) }}><X /></Button>
+    </li>
+  )
 
   return (
-    <form onSubmit={addLine} className="space-y-3">
-      <button type="button" className={`${box} font-semibold text-emerald-800`} onClick={() => setScanning(true)}>Scanner un code-barres</button>
-      <select aria-label="Produit" className={box} value={productId} onChange={(e) => choose(products.find((p) => p.id === e.target.value))}>
-        <option value="">Choisir un produit</option>
-        {[...products].sort((a, b) => a.name.localeCompare(b.name, 'fr')).map((p) => (
-          <option key={p.id} value={p.id}>{p.name} (stock {toInput(p.quantity)})</option>
-        ))}
-      </select>
-      <button type="button" className="py-1 text-emerald-800 underline" onClick={() => setCreating('')}>Le produit n’existe pas encore</button>
-      <label className="block text-sm font-medium">Quantité
-        <input inputMode="decimal" className={box} value={quantity} onChange={(e) => setQuantity(e.target.value)} />
-      </label>
-      <label className="block text-sm font-medium">Prix d’achat unitaire (DA)
-        <input inputMode="decimal" className={box} value={cost} onChange={(e) => setCost(e.target.value)} />
-      </label>
-      <details>
-        <summary className="cursor-pointer text-sm">Date d’expiration (facultatif)</summary>
-        <input type="date" aria-label="Date d’expiration" className={box} value={expiry} onChange={(e) => setExpiry(e.target.value)} />
-      </details>
-      {message && <p role="status" className="text-sm font-semibold">{message}</p>}
-      <button type="submit" className="w-full rounded-xl border border-emerald-700 bg-white py-3 font-semibold text-emerald-800">+ Ajouter un autre produit</button>
-      {lines.map((l, i) => (
-        <div key={i} className="flex items-center justify-between gap-2 rounded-2xl bg-white p-3 shadow-sm">
-          <span>{products.find((p) => p.id === l.productId)?.name} × {toInput(l.quantity)}{l.expiry && <small className="block text-slate-500">expire le {l.expiry}</small>}</span>
-          <span className="ml-auto font-semibold">{formatMoney(Math.round(l.quantity * l.unitCost))}</span>
-          <button type="button" aria-label="Retirer" className="h-11 w-11 text-red-700" onClick={() => setLines(lines.filter((_, j) => j !== i))}>✕</button>
-        </div>
-      ))}
-      {all.length > 0 && (
-        <button type="button" onClick={() => void validate()} className="w-full rounded-xl bg-emerald-700 py-3 font-semibold text-white">
-          Enregistrer l’achat · {formatMoney(all.reduce((s, l) => s + Math.round(l.quantity * l.unitCost), 0))}
-        </button>
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      {creating !== null && (
+        <ProductForm db={db} product={null} initialBarcode={creating}
+          onClose={(id) => { setCreating(null); if (id) void db.products.get(id).then(choose) }} />
       )}
-      {scanning && (
-        <Suspense fallback={null}>
-          <BarcodeScanner onClose={() => setScanning(false)} onDetected={scanned} />
-        </Suspense>
-      )}
-    </form>
+      {scanning && <Suspense fallback={null}><BarcodeScanner onClose={() => setScanning(false)} onDetected={scanned} /></Suspense>}
+
+      <Panel title="Produit reçu" action={<Button variant="outline" size="sm" onClick={() => setScanning(true)}><ScanBarcode />Scanner</Button>}>
+        <form onSubmit={addLine} noValidate className="space-y-4">
+          <div>
+            <Field label="Produit" required>{(ids) => <ProductPicker {...ids} products={products} value={productId} onChange={(id) => choose(products.find((p) => p.id === id))} />}</Field>
+            <Button variant="link" size="sm" className="mt-1 px-0" onClick={() => setCreating('')}><PackagePlus />Le produit n’existe pas encore</Button>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <TextField label="Quantité" required inputMode="decimal" value={quantity} error={quantity && !amount ? 'Quantité invalide' : undefined} onChange={(e) => setQuantity(e.target.value)} />
+            <TextField label="Prix d’achat unitaire" required suffix="DA" inputMode="decimal" value={cost} error={cost && price === null ? 'Prix invalide' : undefined} onChange={(e) => setCost(e.target.value)} />
+            <TextField label="Date d’expiration" type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+          </div>
+          {message && <Notice tone="danger">{message}</Notice>}
+          <Button type="submit" variant="outline"><Plus />Ajouter un autre produit</Button>
+        </form>
+      </Panel>
+
+      <Panel flush title={`Livraison${all.length ? ` (${all.length})` : ''}`} className="lg:sticky lg:top-20">
+        {!all.length ? <EmptyState icon={Truck} title="Aucun produit" description="Choisissez les produits reçus, puis enregistrez l’achat." /> : (
+          <>
+            <ul className="divide-y">{lines.map((l, i) => row(l, i, false))}{current && row(current, lines.length, true)}</ul>
+            <div className="space-y-3 border-t p-4">
+              <p className="flex items-baseline justify-between"><span className="text-sm text-muted-foreground">Total de l’achat</span><b className="num text-xl font-semibold">{formatMoney(sum)}</b></p>
+              <Button size="lg" className="w-full" onClick={() => void validate()}>Enregistrer l’achat</Button>
+            </div>
+          </>
+        )}
+      </Panel>
+    </div>
   )
 }

@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import { LogOut } from 'lucide-react'
+import { Notice, Panel } from '../../components/shop/kit'
+import { Button } from '../../components/ui/button'
 import { supabase } from '../../lib/supabase'
 import { useOnlineStatus } from '../../lib/useOnlineStatus'
 
@@ -13,28 +16,14 @@ export default function AccountPanel({ email, pending = 0 }: { email: string; pe
   }
 
   return (
-    <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
-      <h2 className="font-semibold">Mon compte</h2>
-      <p className="text-sm break-all text-slate-600">{email}</p>
-      <button
-        type="button"
-        onClick={() => void signOut()}
-        disabled={!online || pending > 0}
-        className="w-full rounded-xl border border-red-300 py-3 font-semibold text-red-700 disabled:opacity-50"
-      >
-        Se déconnecter
-      </button>
-      {!online && <p className="text-sm text-slate-600">La déconnexion nécessite Internet.</p>}
-      {pending > 0 && (
-        <p className="text-sm text-slate-600">
-          Déconnexion possible après la synchronisation ({pending} en attente).
-        </p>
-      )}
-      {message && (
-        <p role="alert" className="text-sm text-red-700">
-          {message}
-        </p>
-      )}
-    </section>
+    <Panel title="Mon compte">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0"><p className="text-[13px] text-muted-foreground">Connecté avec</p><p className="text-sm font-medium break-all">{email}</p></div>
+        <Button variant="outline" onClick={() => void signOut()} disabled={!online || pending > 0}><LogOut />Se déconnecter</Button>
+      </div>
+      {!online && <p className="mt-3 text-[13px] text-muted-foreground">La déconnexion nécessite Internet.</p>}
+      {pending > 0 && <p className="mt-3 text-[13px] text-muted-foreground">Déconnexion possible après la synchronisation ({pending} en attente).</p>}
+      {message && <div className="mt-3"><Notice tone="danger">{message}</Notice></div>}
+    </Panel>
   )
 }

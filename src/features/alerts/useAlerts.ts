@@ -25,3 +25,6 @@ export function useAlerts(db: EpicerieDB) {
 
   return { lowStock, expiring, count: lowStock.length + expiring.length, limit }
 }
+
+export const expiryLabel = (days: number) =>
+  days < 0 ? `Périmé depuis ${-days} jour${days < -1 ? 's' : ''}` : days === 0 ? 'Expire aujourd’hui' : `Expire dans ${days} jour${days > 1 ? 's' : ''}`

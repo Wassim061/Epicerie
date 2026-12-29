@@ -1,44 +1,69 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
+import { toast } from 'sonner'
+import { askText, confirmAction } from '../../components/shop/confirm'
+import { Panel, TextField } from '../../components/shop/kit'
+import { Button } from '../../components/ui/button'
 import type { EpicerieDB } from '../../db/db'
 import { writeCache } from '../../lib/localCache'
 import { EXPIRY_KEY, expiryDays } from '../alerts/useAlerts'
 import { queue } from '../manage/actions'
 
-const box = 'w-full rounded-xl border border-slate-300 bg-white px-3 py-3'
-const main = 'w-full rounded-xl bg-emerald-700 py-3 font-semibold text-white'
-
 export default function StoreSettings({ db, name, onSaved }: { db: EpicerieDB; name: string; onSaved: (name: string) => void }) {
   const [value, setValue] = useState(name)
   const [days, setDays] = useState(String(expiryDays()))
   const categories = useLiveQuery(() => db.categories.filter((c) => !c.deleted_at).toArray(), [db]) ?? []
+
+  async function rename(id: string, name: string) {
+    const text = await askText({ title: 'Renommer la catégorie', action: 'Enregistrer', input: { label: 'Nom', value: name, validate: (v) => v.trim() ? null : 'Le nom est obligatoire.' } })
+    const next = text?.trim()
+    if (!next) return
+    await db.transaction('rw', db.categories, db.outbox, async () => { await db.categories.update(id, { name: next }); await queue(db, 'upsert_category', { id, name: next }) })
+  }
+
+  async function remove(id: string, name: string) {
+    if (!(await confirmAction({ title: `Supprimer « ${name} » ?`, description: 'Ses produits restent dans le magasin, sans catégorie.', action: 'Supprimer', destructive: true }))) return
+    await db.transaction('rw', db.categories, db.products, db.outbox, async () => {
+      await db.categories.delete(id)
+      await db.products.filter((p) => p.category_id === id).modify({ category_id: null })
+      await queue(db, 'delete_category', { id })
+    })
+  }
+
+  async function saveName(event: FormEvent) {
+    event.preventDefault()
+    const next = value.trim()
+    if (!next) return
+    await queue(db, 'update_store', { name: next })
+    onSaved(next)
+    toast.success('Nom enregistré.')
+  }
+
   return (
-    <section className="space-y-2 rounded-2xl bg-white p-4 text-sm shadow-sm">
-      <input aria-label="Nom de l’épicerie" className={box} value={value} maxLength={80} onChange={(e) => setValue(e.target.value)} />
-      <button type="button" className={main} onClick={() => { if (value.trim()) void queue(db, 'update_store', { name: value.trim() }).then(() => onSaved(value.trim())) }}>Enregistrer le nom</button>
-      <label className="block font-medium">Alerte d’expiration (jours avant)
-        <input type="number" min={0} max={365} className={box} value={days}
+    <div className="space-y-5">
+      <Panel title="Magasin">
+        <form className="flex max-w-md items-end gap-2" onSubmit={(e) => void saveName(e)}>
+          <TextField label="Nom de l’épicerie" required className="flex-1" value={value} maxLength={80} onChange={(e) => setValue(e.target.value)} />
+          <Button type="submit" className="h-10" disabled={!value.trim() || value.trim() === name}>Enregistrer</Button>
+        </form>
+      </Panel>
+      <Panel title="Alertes">
+        <TextField label="Alerte d’expiration, en jours avant la date" type="number" min={0} max={365} className="max-w-xs" hint="Enregistré sur cet appareil." value={days}
           onChange={(e) => { setDays(e.target.value); if (e.target.value !== '') writeCache(EXPIRY_KEY, Number(e.target.value)) }} />
-      </label>
-      <h2 className="font-semibold">Catégories</h2>
-      {categories.map((c) => (
-        <p key={c.id} className="flex justify-between gap-3">
-          <span>{c.name}</span>
-          <span className="flex gap-3">
-            <button type="button" className="underline" onClick={() => {
-              const next = window.prompt('Nouveau nom', c.name)?.trim()
-              if (next) void db.transaction('rw', db.categories, db.outbox, async () => { await db.categories.update(c.id, { name: next }); await queue(db, 'upsert_category', { id: c.id, name: next }) })
-            }}>Renommer</button>
-            <button type="button" className="text-red-700 underline" onClick={() => {
-              if (window.confirm(`Supprimer ${c.name} ?`)) void db.transaction('rw', db.categories, db.products, db.outbox, async () => {
-                await db.categories.delete(c.id)
-                await db.products.filter((p) => p.category_id === c.id).modify({ category_id: null })
-                await queue(db, 'delete_category', { id: c.id })
-              })
-            }}>Supprimer</button>
-          </span>
-        </p>
-      ))}
-    </section>
+      </Panel>
+      <Panel flush title={`Catégories (${categories.length})`}>
+        {!categories.length ? <p className="px-4 py-6 text-center text-sm text-muted-foreground">Aucune catégorie.</p> : (
+          <ul className="divide-y">
+            {categories.map((c) => (
+              <li key={c.id} className="flex items-center gap-1 px-4 py-2 text-sm">
+                <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+                <Button variant="ghost" size="sm" onClick={() => void rename(c.id, c.name)}>Renommer</Button>
+                <Button variant="ghost" size="sm" className="text-danger hover:bg-danger-soft hover:text-danger" onClick={() => void remove(c.id, c.name)}>Supprimer</Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+    </div>
   )
 }

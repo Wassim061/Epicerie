@@ -18,7 +18,6 @@ export function useAuth() {
   const [identity, setIdentity] = useState<Identity | null>(initialIdentity)
 
   useEffect(() => {
-    if (!supabase) return
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (session) {
         const next = { userId: session.user.id, email: session.user.email ?? '' }

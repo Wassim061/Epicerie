@@ -1,23 +1,29 @@
-import { DIVERS } from '../../db/db'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { MoreHorizontal, Package, Pencil, Plus, ScanBarcode, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import type { EpicerieDB, Product } from '../../db/db'
-import Button from '../../components/ui/Button'
+import { toast } from 'sonner'
+import { EmptyState, Notice, Pager, Panel, RowsSkeleton, SearchInput, Segmented, StockBadge } from '../../components/shop/kit'
+import { Button } from '../../components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../components/ui/dropdown-menu'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
+import { DIVERS, type EpicerieDB, type Product } from '../../db/db'
 import { formatMoney, toInput } from '../../lib/money'
-import ProductForm from './ProductForm'
 import { deleteProduct } from './actions'
 import { listCatalog, type CatalogItem } from './catalog'
 import { suggestPrice } from './estimate'
+import ProductForm, { confirmDelete } from './ProductForm'
 
 const BarcodeScanner = lazy(() => import('./BarcodeScanner'))
+const SIZE = 25
 
 const normalize = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
-export default function ProductsPage({ db }: { db: EpicerieDB }) {
+export default function ProductsPage({ db, intent }: { db: EpicerieDB; intent?: string | undefined }) {
   const all = useLiveQuery(() => db.products.toArray(), [db])
   const [search, setSearch] = useState('')
   const [scanning, setScanning] = useState(false)
-  const [editing, setEditing] = useState<{ product: Product | null; barcode: string; item?: CatalogItem } | null>(null)
+  const [editing, setEditing] = useState<{ product: Product | null; barcode: string; item?: CatalogItem } | null>(intent === 'new' ? { product: null, barcode: '' } : null)
   const [catalog, setCatalog] = useState<CatalogItem[]>([])
   const [page, setPage] = useState(0)
   const [more, setMore] = useState(false)
@@ -38,17 +44,15 @@ export default function ProductsPage({ db }: { db: EpicerieDB }) {
     return () => { active = false; clearTimeout(timer) }
   }, [text, page])
 
-  const [category, setCategory] = useState('')
+  const [view, setView] = useState<'shop' | 'catalog'>('shop')
+  const [status, setStatus] = useState('all')
   const [sort, setSort] = useState('name')
-
-  if (editing) {
-    return <ProductForm db={db} product={editing.product} initialBarcode={editing.barcode} initialItem={editing.item} onClose={() => setEditing(null)} />
-  }
+  const [shopPage, setShopPage] = useState(0)
 
   const query = normalize(search.trim())
   const products = (all ?? [])
     .filter((p) => !p.deleted_at && p.name !== DIVERS && (normalize(p.name).includes(query) || (p.barcode ?? '').includes(query)))
-    .filter((p) => !category || p.quantity <= p.min_stock)
+    .filter((p) => status === 'all' || (status === 'out' ? p.quantity <= 0 : p.quantity <= p.min_stock))
     .sort((a, b) => sort === 'stock' ? a.quantity - b.quantity : sort === 'price' ? a.sale_price - b.sale_price : a.name.localeCompare(b.name, 'fr'))
 
   function scanned(code: string) {
@@ -60,84 +64,98 @@ export default function ProductsPage({ db }: { db: EpicerieDB }) {
 
   const unknownBarcode = /^\d{6,}$/.test(search.trim()) && products.length === 0 ? search.trim() : ''
 
+  const pages = Math.max(1, Math.ceil(products.length / SIZE))
+  const current = Math.min(shopPage, pages - 1)
+  const offered = catalog.filter((c) => !(all ?? []).some((p) => !p.deleted_at && p.name !== DIVERS && p.barcode === c.code_barre))
+  const create = () => setEditing({ product: null, barcode: unknownBarcode })
+
+  async function remove(p: Product) {
+    if (!(await confirmDelete(p.name))) return
+    await deleteProduct(db, p.id)
+    toast.success('Produit supprimé.')
+  }
+
   return (
-    <div className="space-y-3">
-      <div className="flex gap-2">
-        <input
-          type="search"
-          aria-label="Rechercher un produit"
-          placeholder="Nom ou code-barres"
-          value={search}
-          onChange={(e) => { setSearch(e.target.value); setPage(0); setCatalog([]) }}
-          className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-3"
-        />
-        <Button variant="secondary" onClick={() => setScanning(true)}>Scanner</Button>
+    <div className="space-y-4">
+      {editing && <ProductForm db={db} product={editing.product} initialBarcode={editing.barcode} initialItem={editing.item} onClose={() => setEditing(null)} />}
+      {scanning && <Suspense fallback={null}><BarcodeScanner onClose={() => setScanning(false)} onDetected={scanned} /></Suspense>}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented label="Liste affichée" className="w-full sm:w-auto" options={[['shop', 'Mon magasin'], ['catalog', 'Catalogue']] as const} value={view} onChange={setView} />
+        <Button className="w-full sm:w-auto" onClick={create}><Plus />{unknownBarcode ? 'Créer ce produit' : 'Ajouter un produit'}</Button>
       </div>
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {[{ id: '', name: 'Tous' }, { id: 'low', name: 'Stock faible' }].map((c) => (
-          <button key={c.id} type="button" aria-pressed={category === c.id} onClick={() => setCategory(c.id)}
-            className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold ${category === c.id ? 'bg-emerald-700 text-white' : 'border border-slate-200 bg-white text-slate-700'}`}>
-            {c.name}
-          </button>
-        ))}
+      <div className="flex flex-wrap gap-2">
+        <SearchInput label="Rechercher un produit" className="basis-36" placeholder="Nom ou code-barres" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); setCatalog([]); setShopPage(0) }} />
+        <Button variant="outline" className="h-10" onClick={() => setScanning(true)}><ScanBarcode />Scanner</Button>
+        {view === 'shop' && (
+          <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:grid-cols-[10rem_10rem]">
+            <Select value={status} onValueChange={(v) => { setStatus(v); setShopPage(0) }}>
+              <SelectTrigger aria-label="Statut"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Tous les statuts</SelectItem><SelectItem value="low">Stock faible</SelectItem><SelectItem value="out">Rupture</SelectItem></SelectContent>
+            </Select>
+            <Select value={sort} onValueChange={setSort}>
+              <SelectTrigger aria-label="Trier"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="name">Par nom</SelectItem><SelectItem value="stock">Par stock</SelectItem><SelectItem value="price">Par prix</SelectItem></SelectContent>
+            </Select>
+          </div>
+        )}
       </div>
-      <select aria-label="Trier" className="min-h-11 w-full rounded-xl border border-slate-200 px-3" value={sort} onChange={(e) => setSort(e.target.value)}>
-        <option value="name">Par nom</option><option value="stock">Par stock</option><option value="price">Par prix</option>
-      </select>
-      <Button className="w-full" onClick={() => setEditing({ product: null, barcode: unknownBarcode })}>
-        {unknownBarcode ? 'Créer ce produit' : '+ Ajouter un produit'}
-      </Button>
 
-      {all && products.length === 0 && <p className="py-6 text-center text-sm text-slate-600">Aucun produit.</p>}
-
-      <ul className="space-y-2">
-        {products.map((p) => (
-          <li key={p.id}>
-            <button
-              type="button"
-              onClick={() => setEditing({ product: p, barcode: '' })}
-              className="flex w-full items-center justify-between gap-3 rounded-2xl bg-white p-4 text-left shadow-sm"
-            >
-              <span aria-hidden="true" className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-emerald-100 text-lg font-bold text-emerald-900">{p.name.charAt(0).toUpperCase()}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">{p.name}</span>
-                <span className="block text-sm text-slate-600">Stock : {toInput(p.quantity)} · Marge : {formatMoney(p.sale_price - p.purchase_price)}</span>
-                {p.quantity <= p.min_stock && <span className="text-sm font-semibold text-amber-700">Stock faible</span>}
-              </span>
-              <span className="shrink-0 font-semibold text-emerald-800">{formatMoney(p.sale_price)}</span>
-            </button>
-            <div className="flex justify-end gap-4 px-4 text-sm">
-              <button type="button" className="py-2 text-emerald-800 underline" onClick={() => setEditing({ product: p, barcode: '' })}>Modifier</button>
-              <button type="button" className="py-2 text-red-700 underline" onClick={() => { if (window.confirm(`Supprimer « ${p.name} » ?`)) void deleteProduct(db, p.id) }}>Supprimer</button>
-            </div>
-          </li>
-        ))}
-      </ul>
-
-      {!category && (
-        <>
-          <h2 className="pt-2 font-semibold">Catalogue (stock 0)</h2>
-          {catalogError && <p role="alert" className="text-sm text-red-700">{catalogError}</p>}
-          {!catalogError && !catalog.length && <p className="text-sm text-slate-600">Aucun résultat.</p>}
-          <ul className="space-y-2">
-            {catalog.filter((c) => !(all ?? []).some((p) => !p.deleted_at && p.name !== DIVERS && p.barcode === c.code_barre)).map((c) => (
-              <li key={c.code_barre} className="flex items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-sm">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{c.designation}</span>
-                  <span className="block text-sm text-slate-600">Stock : 0 · {suggestPrice(c).sale} DA</span>
-                </span>
-                <button type="button" className="py-2 text-sm text-emerald-800 underline" onClick={() => setEditing({ product: null, barcode: c.code_barre, item: c })}>Modifier</button>
-              </li>
-            ))}
-          </ul>
-          {more && <Button variant="secondary" className="w-full" onClick={() => setPage(page + 1)}>Voir plus</Button>}
-        </>
-      )}
-
-      {scanning && (
-        <Suspense fallback={null}>
-          <BarcodeScanner onClose={() => setScanning(false)} onDetected={scanned} />
-        </Suspense>
+      {view === 'shop' ? (
+        <Panel flush>
+          {!all ? <RowsSkeleton /> : !products.length ? (
+            <EmptyState icon={Package} title={query || status !== 'all' ? 'Aucun produit ne correspond' : 'Aucun produit pour l’instant'}
+              description={query && offered.length ? 'Ce produit existe peut-être dans le catalogue.' : 'Ajoutez un produit ou scannez son code-barres.'}
+              action={query && offered.length ? <Button variant="outline" size="sm" onClick={() => setView('catalog')}>Voir dans le catalogue</Button> : <Button variant="outline" size="sm" onClick={create}>Ajouter un produit</Button>} />
+          ) : (
+            <Table>
+              <TableHeader><TableRow className="hover:bg-transparent">
+                <TableHead>Produit</TableHead><TableHead className="text-right">Stock</TableHead><TableHead className="hidden sm:table-cell">Statut</TableHead>
+                <TableHead className="hidden text-right lg:table-cell">Achat</TableHead><TableHead className="text-right">Vente</TableHead><TableHead className="hidden text-right lg:table-cell">Marge</TableHead><TableHead className="w-10"><span className="sr-only">Actions</span></TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {products.slice(current * SIZE, current * SIZE + SIZE).map((p) => (
+                  <TableRow key={p.id}>
+                    <TableCell className="w-full max-w-0">
+                      <button type="button" className="block max-w-full truncate text-left font-medium underline-offset-4 hover:underline" onClick={() => setEditing({ product: p, barcode: '' })}>{p.name}</button>
+                      <span className="num block truncate text-xs text-muted-foreground">{p.barcode ?? 'Sans code-barres'}</span>
+                    </TableCell>
+                    <TableCell className={`num text-right ${p.quantity <= p.min_stock ? 'max-sm:font-medium max-sm:text-warning' : ''}`}>{toInput(p.quantity)}</TableCell>
+                    <TableCell className="hidden sm:table-cell"><StockBadge quantity={p.quantity} min={p.min_stock} /></TableCell>
+                    <TableCell className="num hidden text-right whitespace-nowrap text-muted-foreground lg:table-cell">{formatMoney(p.purchase_price)}</TableCell>
+                    <TableCell className="num text-right font-medium whitespace-nowrap">{formatMoney(p.sale_price)}</TableCell>
+                    <TableCell className="num hidden text-right whitespace-nowrap text-muted-foreground lg:table-cell">{formatMoney(p.sale_price - p.purchase_price)}</TableCell>
+                    <TableCell className="pl-0">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={`Actions pour ${p.name}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onSelect={() => setEditing({ product: p, barcode: '' })}><Pencil />Modifier</DropdownMenuItem>
+                          <DropdownMenuItem className="text-danger focus:bg-danger-soft focus:text-danger" onSelect={() => void remove(p)}><Trash2 />Supprimer</DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+          <Pager page={current} pages={pages} total={products.length} onChange={setShopPage} />
+        </Panel>
+      ) : (
+        <Panel flush title="Catalogue commun" description="Produits absents de votre magasin, avec un prix conseillé.">
+          {catalogError ? <div className="p-4"><Notice tone="danger">{catalogError}</Notice></div> : !offered.length ? <EmptyState icon={Package} title="Aucun résultat dans le catalogue" /> : (
+            <ul className="divide-y">
+              {offered.map((c) => (
+                <li key={c.code_barre} className="flex items-center gap-3 px-4 py-2.5">
+                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{c.designation}</span><span className="num block text-xs text-muted-foreground">{c.code_barre}</span></span>
+                  <span className="num shrink-0 text-sm">{suggestPrice(c).sale} DA</span>
+                  <Button variant="outline" size="sm" onClick={() => setEditing({ product: null, barcode: c.code_barre, item: c })}>Ajouter</Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {more && <div className="border-t p-3 text-center"><Button variant="ghost" size="sm" onClick={() => setPage(page + 1)}>Voir plus</Button></div>}
+        </Panel>
       )}
     </div>
   )
