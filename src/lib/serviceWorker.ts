@@ -1,18 +1,8 @@
-// Seul endroit qui enregistre le mode hors ligne. Jamais en développement ni dans l'aperçu Lovable.
+// Seul endroit qui enregistre le mode hors ligne. Jamais en développement.
 const SW_URL = '/sw.js'
-const PREVIEW_LABEL = /^(?:id-preview|preview)(?:-[a-z0-9]+)?--.+$/
-const DEV_LABEL = 'project--e80b2921-981d-493b-9561-a26b76173ec1-dev'
-
 function refused(): boolean {
   if (!import.meta.env.PROD || window.self !== window.top) return true
-  if (new URLSearchParams(window.location.search).get('sw') === 'off') return true
-  const host = window.location.hostname.toLowerCase()
-  const within = (zone: string) => host === zone || host.endsWith(`.${zone}`)
-  if (['lovable.app', 'gpt-eng.com', 'gptengineer.run'].some(within)) {
-    const label = host.split('.')[0] ?? ''
-    if (PREVIEW_LABEL.test(label) || label === DEV_LABEL) return true
-  }
-  return ['lovableproject.com', 'lovableproject-dev.com', 'beta.lovable.dev'].some(within)
+  return new URLSearchParams(window.location.search).get('sw') === 'off'
 }
 
 async function unregisterOurs() {

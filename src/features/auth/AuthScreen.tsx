@@ -6,13 +6,12 @@ import { useOnlineStatus } from '../../lib/useOnlineStatus'
 import AuthShell, { PasswordField } from './AuthShell'
 import { authErrorMessage } from './errors'
 
-type Mode = 'signIn' | 'signUp' | 'forgot' | 'first'
+type Mode = 'signIn' | 'signUp' | 'forgot'
 
 const TEXT: Record<Mode, { title: string; description: string; action: string }> = {
   signIn: { title: 'Connexion', description: 'Entrez dans votre magasin.', action: 'Se connecter' },
   signUp: { title: 'Créer un compte', description: 'Vous confirmerez votre adresse par e-mail, puis vous nommerez votre magasin.', action: 'S’inscrire' },
   forgot: { title: 'Mot de passe oublié', description: 'Recevez un lien par e-mail pour choisir un nouveau mot de passe.', action: 'Envoyer le lien' },
-  first: { title: 'Retrouver mon magasin', description: 'Vous utilisiez l’ancienne application ? Vérifiez votre e-mail, puis choisissez un nouveau mot de passe.', action: 'Recevoir le lien' },
 }
 
 export default function AuthScreen() {
@@ -35,11 +34,6 @@ export default function AuthScreen() {
       const { error } = await supabase.auth.resetPasswordForEmail(address, { redirectTo: `${window.location.origin}/reset-password` })
       if (error) fail(authErrorMessage(error))
       else setMessage({ tone: 'success', text: 'Si ce compte existe, un e-mail de réinitialisation a été envoyé.' })
-    } else if (mode === 'first') {
-      // Ancien utilisateur : le lien vérifie son e-mail, puis il choisit un mot de passe.
-      const { error } = await supabase.auth.signInWithOtp({ email: address, options: { emailRedirectTo: window.location.origin } })
-      if (error) fail(authErrorMessage(error))
-      else setMessage({ tone: 'success', text: 'Lien envoyé. Ouvrez l’e-mail pour vérifier votre adresse.' })
     } else {
       const credentials = { email: address, password }
       const { data, error } = mode === 'signUp'
@@ -66,7 +60,6 @@ export default function AuthScreen() {
             <Button variant="outline" size="lg" className="w-full" onClick={() => go('signUp')}>Créer un compte</Button>
             <div className="flex flex-col items-center pt-3">
               <Button variant="link" onClick={() => go('forgot')}>Mot de passe oublié ?</Button>
-              <Button variant="link" className="h-auto min-h-9 text-center whitespace-normal" onClick={() => go('first')}>Vous utilisiez l’ancienne application ?</Button>
             </div>
           </div>
         ) : <Button variant="ghost" className="w-full" onClick={() => go('signIn')}>Retour à la connexion</Button>}

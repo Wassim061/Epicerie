@@ -8,7 +8,8 @@ export function useIsAdmin(userId: string): boolean {
   const [admin, setAdmin] = useState(false)
   useEffect(() => {
     if (!online) return
-    void supabase.rpc('has_role', { _user_id: userId, _role: 'admin' }).then(({ data }) => setAdmin(data === true))
+    // Cette fonction SQL (004 et 011) refuse tout compte qui n'est pas administrateur.
+    void supabase.rpc('admin_list_accounts').then(({ error }) => setAdmin(!error))
   }, [online, userId])
   return admin && online
 }

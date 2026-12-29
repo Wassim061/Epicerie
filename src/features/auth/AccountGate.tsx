@@ -3,9 +3,8 @@ import { readCache, writeCache } from '../../lib/localCache'
 import { supabase } from '../../lib/supabase'
 import { Button } from '../../components/ui/button'
 import AuthShell from './AuthShell'
-import RecoverStore from './RecoverStore'
 
-interface Account { allowed: boolean; blocked: boolean; approved: boolean; trial_ends_at: string; legacy_pending?: boolean }
+interface Account { allowed: boolean; blocked: boolean; approved: boolean; trial_ends_at: string }
 
 /** Bloque l'application si l'essai est terminé ou le compte bloqué. Hors ligne : dernière réponse connue. */
 export default function AccountGate({ userId, children }: { userId: string; children: ReactNode }) {
@@ -24,7 +23,6 @@ export default function AccountGate({ userId, children }: { userId: string; chil
     return () => { clearInterval(timer); window.removeEventListener('online', check) }
   }, [key])
 
-  if (account?.legacy_pending) return <RecoverStore />
   const expired = account && !account.approved && new Date(account.trial_ends_at) <= new Date()
   if (!account || (!account.blocked && !expired && account.allowed)) return children
   return (

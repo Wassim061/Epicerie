@@ -1,7 +1,7 @@
 # Épicerie (Vite, React, Dexie, Supabase, PWA)
 
 ## Supabase
-1. Créer un projet, puis dans SQL Editor exécuter `supabase/migrations/001_schema.sql` (seulement s'il ne l'a pas déjà été), puis `002_caisse.sql`, `003_clients.sql` et `004_admin.sql`.
+1. Créer un projet, puis dans SQL Editor exécuter `supabase/migrations/001_schema.sql` (seulement s'il ne l'a pas déjà été), puis tous les suivants dans l'ordre, de `002_caisse.sql` à `011_dates_comptes.sql`.
 2. Copier `.env.example` en `.env.local` et remplir les deux variables (jamais la clé service_role).
 
 ## Lancer

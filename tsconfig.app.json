@@ -9,6 +9,7 @@
     "types": ["vite/client", "vite-plugin-pwa/react"],
     "strict": true,
     "noEmit": true,
+    "paths": { "@/*": ["./src/*"] },
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,

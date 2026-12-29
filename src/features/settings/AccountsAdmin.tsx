@@ -1,5 +1,4 @@
 import { createClient } from '@supabase/supabase-js'
-import { useServerFn } from '@tanstack/react-start'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ShieldCheck, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
@@ -8,7 +7,6 @@ import { BusyButton, DefinitionList, EmptyState, Notice, Panel, RowsSkeleton, Se
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
-import { adminDeleteAccount, adminResetPassword } from '../../lib/accounts.functions'
 import { supabase } from '../../lib/supabase'
 
 interface Row { id: string; email: string; store_name: string | null; verified: boolean; blocked: boolean; approved: boolean; trial_ends_at: string; created_at?: string; last_sign_in_at?: string | null }
@@ -23,8 +21,6 @@ const StateBadge = ({ row }: { row: Row }) => { const [label, tone] = state(row)
 
 /** Visible uniquement pour l'administrateur (vérifié par le serveur). */
 export default function AccountsAdmin() {
-  const deleteAccount = useServerFn(adminDeleteAccount)
-  const resetPassword = useServerFn(adminResetPassword)
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
   const [rows, setRows] = useState<Row[] | null>(null)
@@ -52,9 +48,7 @@ export default function AccountsAdmin() {
     if (!(await confirmAction({ title, description: `${row.email}. ${detail}`, action: label, destructive: action === 'block' || action === 'delete' }))) return
     setBusy(true)
     try {
-      const error = action === 'delete'
-        ? (await deleteAccount({ data: { userId: row.id } })).error
-        : (await supabase.rpc('admin_set_account', { p_user: row.id, p_action: action })).error?.message
+      const error = (await supabase.rpc('admin_set_account', { p_user: row.id, p_action: action })).error?.message
       if (error) setMessage(`Erreur : ${error}`)
       else { setMessage(''); toast.success(action === 'delete' ? 'Compte supprimé.' : 'Compte mis à jour.') }
     } catch (e) {
@@ -83,7 +77,7 @@ export default function AccountsAdmin() {
     if (password.length < 8) return setMessage('Le mot de passe provisoire doit avoir au moins 8 caractères.')
     if (!(await confirmAction({ title: 'Changer le mot de passe ?', description: `${row.email} sera déconnecté de tous ses appareils.`, action: 'Changer' }))) return
     setBusy(true)
-    const error = await resetPassword({ data: { userId: row.id, password } }).then((r) => r.error, (e: Error) => e.message)
+    const error = (await supabase.rpc('admin_reset_password', { p_user: row.id, p_password: password })).error?.message
     setBusy(false)
     if (error) return setMessage(`Erreur : ${error}`)
     setPassword('')
