@@ -1,9 +1,9 @@
 import { createClient } from '@supabase/supabase-js'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { field } from '../../components/ui/kit'
+import { Drawer, Row as Item, field } from '../../components/ui/kit'
 import { supabase } from '../../lib/supabase'
 
-interface Row { id: string; email: string; store_name: string | null; verified: boolean; blocked: boolean; approved: boolean; trial_ends_at: string }
+interface Row { id: string; email: string; store_name: string | null; verified: boolean; blocked: boolean; approved: boolean; trial_ends_at: string; created_at?: string; last_sign_in_at?: string | null }
 
 const state = (r: Row) => r.blocked ? 'Bloqué' : r.approved ? 'À vie' : new Date(r.trial_ends_at) > new Date() ? `Essai jusqu’au ${new Date(r.trial_ends_at).toLocaleDateString('fr')}` : 'Essai expiré'
 
@@ -14,6 +14,7 @@ export default function AccountsAdmin() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [message, setMessage] = useState('')
+  const [openId, setOpenId] = useState('')
 
   const load = useCallback(async () => {
     const res = await supabase?.rpc('admin_list_accounts')
@@ -43,6 +44,8 @@ export default function AccountsAdmin() {
     await load()
   }
 
+  const when = (d?: string | null) => (d ? new Date(d).toLocaleString('fr', { dateStyle: 'medium', timeStyle: 'short' }) : '—')
+  const open = rows.find((r) => r.id === openId)
   const button = 'min-h-11 rounded-xl border border-slate-300 px-3 text-sm font-semibold'
   return (
     <section className="space-y-2 rounded-2xl bg-white p-4 shadow-sm">
@@ -58,15 +61,21 @@ export default function AccountsAdmin() {
       <input type="search" aria-label="Rechercher un compte" placeholder="Rechercher" className={field} value={search} onChange={(e) => setSearch(e.target.value)} />
       {message && <p role="status" className="text-sm">{message}</p>}
       {rows.filter((r) => `${r.email} ${r.store_name ?? ''}`.toLowerCase().includes(search.toLowerCase())).map((r) => (
-        <div key={r.id} className="space-y-2 border-t border-slate-200 pt-2">
-          <p className="break-all font-semibold">{r.email}<small className="block font-normal text-slate-500">{r.store_name} · {state(r)}{!r.verified && ' · e-mail non confirmé'}</small></p>
-          <div className="flex flex-wrap gap-2">
-            {!r.approved && <button type="button" className={`${button} bg-emerald-700 text-white`} onClick={() => void act(r, 'approve')}>Valider (payé)</button>}
-            <button type="button" className={button} onClick={() => void act(r, r.blocked ? 'unblock' : 'block')}>{r.blocked ? 'Débloquer' : 'Bloquer'}</button>
-            <button type="button" className={`${button} text-red-700`} onClick={() => void act(r, 'delete')}>Supprimer</button>
-          </div>
-        </div>
+        <Item key={r.id} title={r.store_name ?? r.email} detail={<>{r.email}<span className="block font-semibold">{state(r)}</span></>} onClick={() => { setMessage(''); setOpenId(r.id) }} />
       ))}
+      {open && (
+        <Drawer title={open.store_name ?? 'Compte'} onClose={() => setOpenId('')}>
+          <dl className="divide-y divide-slate-100 rounded-2xl bg-white px-4 shadow-sm">
+            {[['E-mail', open.email], ['État', state(open)], ['E-mail confirmé', open.verified ? 'Oui' : 'Non'], ['Compte créé le', when(open.created_at)], ['Dernière connexion', when(open.last_sign_in_at)]].map(([label, value]) => (
+              <div key={label} className="py-3"><dt className="text-xs text-slate-500">{label}</dt><dd className="break-all font-semibold">{value}</dd></div>
+            ))}
+          </dl>
+          {!open.approved && <button type="button" className={`${button} w-full bg-emerald-700 text-white`} onClick={() => void act(open, 'approve')}>Valider à vie (payé)</button>}
+          <button type="button" className={`${button} w-full bg-white`} onClick={() => void act(open, open.blocked ? 'unblock' : 'block')}>{open.blocked ? 'Débloquer' : 'Bloquer'}</button>
+          <button type="button" className={`${button} w-full border-red-300 text-red-700`} onClick={() => void act(open, 'delete')}>Supprimer le compte</button>
+          {message && <p role="status">{message}</p>}
+        </Drawer>
+      )}
     </section>
   )
 }

@@ -1,3 +1,4 @@
+import SettingsMenu from './settings/SettingsMenu'
 import AccountsAdmin from './settings/AccountsAdmin'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState } from 'react'
@@ -71,11 +72,11 @@ export default function Workspace({ identity, store }: { identity: Identity; sto
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-3">
-          <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-emerald-700 text-lg font-bold text-white">{name.charAt(0).toUpperCase()}</span>
+        <header className="flex items-center gap-2 border-b border-slate-200 bg-white px-4 py-3">
+          <span aria-hidden="true" className="hidden h-11 w-11 shrink-0 place-items-center rounded-2xl bg-emerald-700 min-[400px]:grid text-lg font-bold text-white">{name.charAt(0).toUpperCase()}</span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs text-slate-500">{name}</p>
-            <h1 className="text-xl font-bold">{TABS.find((t) => t.id === tab)?.label}</h1>
+            <h1 className="truncate text-lg font-bold">{TABS.find((t) => t.id === tab)?.label}</h1>
           </div>
           {TABS.filter((t) => t.id === 'alerts' || t.id === 'settings').map((t) => (
             <button key={t.id} type="button" aria-label={t.label} onClick={() => setTab(t.id)} className={`relative grid h-11 w-11 shrink-0 place-items-center rounded-xl ${tab === t.id ? 'bg-emerald-100' : 'hover:bg-slate-100'}`}>
@@ -96,18 +97,18 @@ export default function Workspace({ identity, store }: { identity: Identity; sto
           {tab === 'alerts' && <AlertsPage db={db} />}
           {tab === 'settings' && (
             <>
-              <StoreSettings db={db} name={name} onSaved={(n) => { setName(n); writeCache(`epicerie-store:${identity.userId}`, { ...store, name: n }) }} />
-              <AccountsAdmin />
-              <PasswordPanel email={identity.email} />
-              <AdminPanel />
-              <AccountPanel email={identity.email} pending={pending} />
+              <SettingsMenu sections={[
+                { title: 'Paramètres du compte', detail: identity.email, content: <><PasswordPanel email={identity.email} /><AccountPanel email={identity.email} pending={pending} /></> },
+                { title: 'Mon magasin', detail: 'Nom, alertes, catégories', content: <StoreSettings db={db} name={name} onSaved={(n) => { setName(n); writeCache(`epicerie-store:${identity.userId}`, { ...store, name: n }) }} /> },
+                { title: 'Comptes clients', detail: 'Réservé à l’administrateur', content: <><AccountsAdmin /><AdminPanel /><p className="text-sm text-slate-500">Vide si vous n’êtes pas administrateur.</p></> },
+              ]} />
               <InstallButton />
             </>
           )}
         </main>
         <div className="sticky bottom-0 z-20">
           <UpdateBanner />
-          {nav('flex overflow-x-auto [&>button]:min-w-16 border-t border-slate-200 bg-white p-1 md:hidden')}
+          {nav('flex overflow-x-auto [&>button]:min-w-0 [&>button]:flex-1 border-t border-slate-200 bg-white p-1 md:hidden')}
         </div>
       </div>
     </div>

@@ -1,9 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
-import { Drawer, Kpi, Tabs, field } from '../../components/ui/kit'
+import { Drawer, Kpi, Row, Tabs, field } from '../../components/ui/kit'
 import type { EpicerieDB } from '../../db/db'
 import { formatMoney, parseMoney, toInput } from '../../lib/money'
-import { ContactsPage } from '../manage/ManagePages'
+import Customers from './Customers'
 import { queue } from '../manage/actions'
 
 const date = (at: string) => new Date(at).toLocaleString('fr', { dateStyle: 'short', timeStyle: 'short' })
@@ -54,28 +54,25 @@ export default function CreditPage({ db }: { db: EpicerieDB }) {
       </div>
       <Tabs tabs={[['due', 'À encaisser'], ['done', 'Soldés'], ['customers', 'Clients']]} value={tab} onChange={setTab} />
 
-      {tab === 'customers' ? <ContactsPage db={db} kind="customers" /> : !list.length ? (
+      {tab === 'customers' ? <Customers db={db} /> : !list.length ? (
         <p className="rounded-2xl bg-white p-6 text-center text-slate-500">{tab === 'due' ? 'Aucune dette à encaisser.' : 'Aucun compte soldé.'}</p>
       ) : (
-        <ul className="divide-y divide-slate-100 rounded-2xl bg-white shadow-sm">
+        <div className="space-y-2">
           {list.map((c) => (
-            <li key={c.id}>
-              <button type="button" className="flex min-h-16 w-full items-center justify-between gap-3 px-4 text-left" onClick={() => { setSelected(c.id); setAmount(''); setError('') }}>
-                <span><b>{c.name}</b><small className="block text-slate-500">Dernier : {date(c.history[0].at)}</small></span>
-                <b className={c.debt > 0 ? 'text-red-700' : 'text-emerald-800'}>{c.debt > 0 ? formatMoney(c.debt) : 'Soldé'} ›</b>
-              </button>
-            </li>
+            <Row key={c.id} title={c.name} onClick={() => { setSelected(c.id); setAmount(''); setError('') }}
+              detail={<>{tab === 'due' ? <span className="font-bold text-red-700">Reste {formatMoney(c.debt)}</span> : <span className="font-bold text-emerald-800">✓ Soldé · {formatMoney(c.paid)} remboursés</span>}<span className="block">Dernière opération : {date(c.history[0].at)}</span></>} />
           ))}
-        </ul>
+        </div>
       )}
 
       {client && (
         <Drawer title={client.name} onClose={() => setSelected('')}>
-          <div className="grid grid-cols-3 gap-2">
-            <Kpi label="Crédit" value={formatMoney(client.bought)} />
-            <Kpi label="Remboursé" value={formatMoney(client.paid)} />
-            <Kpi label="Reste" value={formatMoney(client.debt)} />
-          </div>
+          <dl className="divide-y divide-slate-100 rounded-2xl bg-white px-4 shadow-sm">
+            {([['Total pris à crédit', client.bought], ['Total remboursé', client.paid], ['Reste à payer', client.debt]] as const).map(([label, value]) => (
+              <div key={label} className="flex justify-between py-3"><dt className="text-slate-500">{label}</dt><dd className="font-bold">{formatMoney(value)}</dd></div>
+            ))}
+          </dl>
+          <h3 className="pt-2 font-semibold">Historique</h3>
           {client.debt > 0 && (
             <div className="flex gap-2">
               <input aria-label="Montant remboursé" inputMode="decimal" placeholder="Montant (DA)" className={field} value={amount} onChange={(e) => setAmount(e.target.value)} />

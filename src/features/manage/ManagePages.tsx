@@ -1,5 +1,5 @@
 import { DIVERS } from '../../db/db'
-import { Drawer, Kpi, StockBadge, Tabs, field } from '../../components/ui/kit'
+import { Actions, Drawer, Kpi, StockBadge, Tabs, field } from '../../components/ui/kit'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import type { Contact, EpicerieDB } from '../../db/db'
@@ -109,13 +109,19 @@ export function StockPage({ db }: { db: EpicerieDB }) {
 
       {open && (
         <Drawer title="Mouvement de stock" onClose={() => setOpen(false)}>
-          <select aria-label="Produit" className={field} value={f.product} onChange={set('product')}>
-            <option value="">Choisir un produit</option>
-            {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({toInput(p.quantity)})</option>)}
-          </select>
-          <select aria-label="Type" className={field} value={f.type} onChange={set('type')}>
-            <option value="purchase">Entrée de marchandises</option><option value="damaged">Sortie : abîmé</option><option value="lost">Sortie : perdu</option><option value="expired">Sortie : périmé</option><option value="adjustment">Correction (+ ou -)</option>
-          </select>
+          <label className="block text-sm font-semibold">Produit
+            <select className={field} value={f.product} onChange={set('product')}>
+              <option value="">Choisir un produit</option>
+              {products.map((p) => <option key={p.id} value={p.id}>{p.name} (stock {toInput(p.quantity)})</option>)}
+            </select>
+          </label>
+          <p className="text-sm font-semibold">Type de mouvement</p>
+          <div className="grid grid-cols-2 gap-2">
+            {([['purchase', 'Entrée'], ['adjustment', 'Correction (+/−)'], ['damaged', 'Abîmé'], ['lost', 'Perdu'], ['expired', 'Périmé']] as const).map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={f.type === id} onClick={() => setF({ ...f, type: id })}
+                className={`min-h-12 rounded-xl border font-semibold ${f.type === id ? 'border-emerald-700 bg-emerald-100 text-emerald-900' : 'border-slate-300 bg-white'}`}>{label}</button>
+            ))}
+          </div>
           <input aria-label="Quantité" placeholder="Quantité" className={field} value={f.quantity} onChange={set('quantity')} />
           {f.type === 'purchase' ? (
             <>
@@ -125,7 +131,7 @@ export function StockPage({ db }: { db: EpicerieDB }) {
               </select>
             </>
           ) : <input aria-label="Motif" placeholder="Motif" className={field} value={f.reason} onChange={set('reason')} />}
-          <button type="button" className={main} onClick={() => void submit()}>Enregistrer</button>
+          <Actions onCancel={() => setOpen(false)} label="Enregistrer" onSave={() => void submit()} />
           <p role="status">{message}</p>
         </Drawer>
       )}

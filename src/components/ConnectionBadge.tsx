@@ -10,7 +10,7 @@ export default function ConnectionBadge() {
       }`}
     >
       <span className={`h-2 w-2 rounded-full ${online ? 'bg-emerald-600' : 'bg-amber-800'}`} />
-      {online ? 'En ligne' : 'Hors ligne'}
+      <span className={online ? 'sr-only sm:not-sr-only' : ''}>{online ? 'En ligne' : 'Hors ligne'}</span>
     </span>
   )
 }
