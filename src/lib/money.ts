@@ -12,7 +12,7 @@ export function parseQuantity(text: string): number | null {
 }
 
 export function formatMoney(centimes: number): string {
-  const amount = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2 }).format(centimes / 100)
+  const amount = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2 }).format(centimes / 100).replace(/\u202f/g, '\u00a0')
   return `${amount} DA`
 }
 

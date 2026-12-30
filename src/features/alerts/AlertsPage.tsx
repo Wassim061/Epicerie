@@ -1,44 +1,64 @@
-import { useState } from 'react'
+import { CalendarClock, PackageCheck } from 'lucide-react'
+import { toast } from 'sonner'
+import type { Go } from '../../app/navigation'
+import { confirmAction } from '../../components/shop/confirm'
+import { EmptyState, Panel, StockBadge } from '../../components/shop/kit'
+import { Badge } from '../../components/ui/badge'
+import { Button } from '../../components/ui/button'
 import type { EpicerieDB } from '../../db/db'
 import { toInput } from '../../lib/money'
 import { declareLoss } from '../stock/actions'
-import { useAlerts } from './useAlerts'
+import { expiryLabel, type useAlerts } from './useAlerts'
 
-const card = 'rounded-2xl bg-white p-4 text-sm shadow-sm'
+export default function AlertsPage({ db, go, alerts }: { db: EpicerieDB; go: Go; alerts: ReturnType<typeof useAlerts> }) {
+  const { lowStock, expiring, limit } = alerts
 
-export default function AlertsPage({ db }: { db: EpicerieDB }) {
-  const { lowStock, expiring, limit } = useAlerts(db)
-  const [error, setError] = useState('')
+  async function remove({ lot, product, quantity }: (typeof expiring)[number]) {
+    const ok = await confirmAction({
+      title: `Retirer ${toInput(quantity)} × ${product.name} ?`, description: 'La quantité quitte le stock et compte comme une perte dans le bilan.',
+      action: 'Retirer du stock', destructive: true,
+    })
+    if (!ok) return
+    try {
+      await declareLoss(db, product.id, 'expired', quantity, lot.id)
+      toast.success('Produit retiré et compté en perte.')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Retrait impossible.')
+    }
+  }
 
   return (
-    <div className="space-y-2">
-      <h2 className="font-semibold">Stock sous le seuil</h2>
-      {lowStock.length === 0 && <p className={card}>Aucun.</p>}
-      {lowStock.map((p) => (
-        <p key={p.id} className={card}><b>{p.name}</b><br />Stock : {toInput(p.quantity)} (seuil {toInput(p.min_stock)})</p>
-      ))}
-
-      <h2 className="pt-3 font-semibold">Expiration dans {limit} jours ou moins</h2>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      {expiring.length === 0 && <p className={card}>Aucun.</p>}
-      {expiring.map(({ lot, product, quantity, days }) => (
-        <div key={lot.id} className={card}>
-          <b>{product.name}</b> × {toInput(quantity)}<br />
-          <span className={days < 0 ? 'text-red-700' : 'text-amber-700'}>
-            {days < 0 ? 'Périmé' : days === 0 ? 'Expire aujourd’hui' : `Expire dans ${days} jour(s)`} ({lot.expiry_date})
-          </span>
-          <button
-            type="button"
-            className="mt-2 block text-red-700 underline"
-            onClick={() => {
-              if (window.confirm(`Retirer ${toInput(quantity)} × ${product.name} et compter en perte ?`))
-                void declareLoss(db, product.id, 'expired', quantity, lot.id).catch((e: Error) => setError(e.message))
-            }}
-          >
-            Retirer (perte)
-          </button>
-        </div>
-      ))}
+    <div className="grid items-start gap-5 xl:grid-cols-2">
+      <Panel flush title={`Dates d’expiration (${expiring.length})`} description={`Dans ${limit} jours ou moins`} action={<Button variant="ghost" size="sm" onClick={() => go('settings', 'store')}>Régler le délai</Button>}>
+        {!expiring.length ? <EmptyState icon={CalendarClock} title="Aucune date proche" description="Indiquez la date d’expiration à l’achat pour être prévenu à temps." /> : (
+          <ul className="divide-y">
+            {expiring.map((e) => (
+              <li key={e.lot.id} className="flex items-center gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{e.product.name} <span className="num font-normal text-muted-foreground">× {toInput(e.quantity)}</span></p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+                    <Badge variant={e.days < 0 ? 'danger' : 'warning'}>{expiryLabel(e.days)}</Badge>
+                    <span className="num">{new Date(`${e.lot.expiry_date}T00:00`).toLocaleDateString('fr')}</span>
+                  </div>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => void remove(e)}>Retirer</Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+      <Panel flush title={`Stock sous le seuil (${lowStock.length})`} action={<Button variant="ghost" size="sm" onClick={() => go('purchase')}>Saisir un achat</Button>}>
+        {!lowStock.length ? <EmptyState icon={PackageCheck} title="Tous les stocks sont suffisants" /> : (
+          <ul className="divide-y">
+            {lowStock.map((p) => (
+              <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0"><p className="truncate text-sm font-medium">{p.name}</p><p className="num text-[13px] text-muted-foreground">Stock {toInput(p.quantity)}, seuil {toInput(p.min_stock)}</p></div>
+                <StockBadge quantity={p.quantity} min={p.min_stock} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
     </div>
   )
 }

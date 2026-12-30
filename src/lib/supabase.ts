@@ -1,34 +1,22 @@
 import { createClient } from '@supabase/supabase-js'
+import { secureStorage } from '../features/security/vault'
 
-const url = import.meta.env.VITE_SUPABASE_URL?.trim() ?? ''
-const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? ''
+const url = import.meta.env.VITE_SUPABASE_URL
+const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
 
-function findConfigError(): string | null {
-  if (!url || !key || url.includes('votre-projet') || key.includes('xxxx')) {
-    return 'Supabase non configuré : remplissez le fichier .env.local.'
-  }
-  // Protection : seule une clé publique « publishable » est acceptée.
-  if (!key.startsWith('sb_publishable_')) {
-    return 'Clé refusée : utilisez la clé « publishable » (sb_publishable_...).'
-  }
-  if (!url.startsWith('https://')) return "L'URL Supabase doit commencer par https://"
-  return null
-}
-
-export const supabaseConfigError = findConfigError()
-
-/** Emplacement de la session sur le téléphone. */
-export const AUTH_STORAGE_KEY = 'epicerie-auth'
-
-export const supabase = supabaseConfigError
+export const supabaseConfigError = url && key
   ? null
-  : createClient(url, key, { auth: { storageKey: AUTH_STORAGE_KEY } })
+  : 'Configuration manquante : créez le fichier .env.local (voir .env.example), puis relancez npm run dev.'
 
-/** Vérifie que le projet Supabase répond et accepte la clé. */
+// Valeurs factices sans configuration : l'application affiche alors le message au lieu de planter.
+const safeUrl = url || 'http://localhost:54321'
+
+export const supabase = createClient(safeUrl, key || 'cle-manquante', { auth: { storage: secureStorage } })
+
+/** Emplacement de la session sur le téléphone (clé par défaut du client). */
+export const AUTH_STORAGE_KEY = `sb-${new URL(safeUrl).hostname.split('.')[0]}-auth-token`
+
 export async function checkSupabase(signal: AbortSignal): Promise<boolean> {
-  const response = await fetch(`${url.replace(/\/$/, '')}/auth/v1/settings`, {
-    headers: { apikey: key },
-    signal,
-  })
+  const response = await fetch(`${safeUrl}/auth/v1/health`, { headers: { apikey: key ?? '' }, signal })
   return response.ok
 }

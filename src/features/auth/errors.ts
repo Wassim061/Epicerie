@@ -11,8 +11,9 @@ const MESSAGES: Record<string, string> = {
   signup_disabled: 'Les inscriptions sont désactivées.',
 }
 
-export function authErrorMessage(error: { code?: string; message: string }): string {
-  if (error.code && MESSAGES[error.code]) return MESSAGES[error.code]
+export function authErrorMessage(error: { code?: string | undefined; message: string }): string {
+  const known = error.code && MESSAGES[error.code]
+  if (known) return known
   if (/fetch|network/i.test(error.message)) return 'Serveur injoignable. Vérifiez Internet.'
   return `Erreur : ${error.message}`
 }

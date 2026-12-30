@@ -1,5 +1,7 @@
 
 import type { EpicerieDB } from '../../db/db'
+import { savePurchase } from '../purchases/actions'
+import { consumeLots } from '../stock/actions'
 
 export const queue = (
   db: EpicerieDB,
@@ -31,6 +33,15 @@ export async function moveStock(
     throw new Error('Type de mouvement invalide.')
   }
 
+  // Une entrée de marchandises est un achat : le serveur ne l'accepte que sous cette forme.
+  if (type === 'purchase') {
+    if (quantity < 0) throw new Error('Quantité invalide.')
+    const item = await db.products.get(productId)
+    if (!item || item.deleted_at) throw new Error('Produit introuvable.')
+    await savePurchase(db, [{ productId, quantity, unitCost: cost ?? item.purchase_price, expiry: null }], supplierId)
+    return
+  }
+
   return db.transaction(
     'rw',
     db.products,
@@ -57,46 +68,8 @@ export async function moveStock(
       const at = new Date().toISOString()
       const unitCost = cost ?? product.purchase_price
 
-      await db.products.update(productId, {
-        quantity: nextQuantity,
-        ...(type === 'purchase' && cost !== null
-          ? { purchase_price: cost }
-          : {})
-      })
-
-      if (quantity > 0 && type === 'purchase') {
-        await db.lots.add({
-          id: crypto.randomUUID(),
-          product_id: productId,
-          quantity_remaining: quantity,
-          unit_cost: unitCost,
-          expiry_date: null
-        })
-      } else if (quantity < 0) {
-        const lots = await db.lots
-          .filter(l => l.product_id === productId && l.quantity_remaining > 0)
-          .toArray()
-
-        lots.sort((a, b) =>
-          (a.expiry_date ?? '9999').localeCompare(b.expiry_date ?? '9999')
-        )
-
-        let remaining = Math.abs(quantity)
-
-        for (const lot of lots) {
-          if (remaining <= 0) break
-
-          const take = Math.min(remaining, lot.quantity_remaining)
-
-          await db.lots.update(lot.id, {
-            quantity_remaining: Math.round(
-              (lot.quantity_remaining - take) * 1000
-            ) / 1000
-          })
-
-          remaining = Math.round((remaining - take) * 1000) / 1000
-        }
-      }
+      await db.products.update(productId, { quantity: nextQuantity })
+      if (quantity < 0) await consumeLots(db, productId, -quantity)
 
       await db.movements.add({
         id,
@@ -114,7 +87,8 @@ export async function moveStock(
         product_id: productId,
         quantity,
         reason_type: type,
-        supplier_id: supplierId
+        supplier_id: supplierId,
+        new_lot_id: crypto.randomUUID()
       })
 
       return id

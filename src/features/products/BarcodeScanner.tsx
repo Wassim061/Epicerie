@@ -1,9 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Notice } from '../../components/shop/kit'
+import { Button } from '../../components/ui/button'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog'
+import { Input } from '../../components/ui/input'
+import { cn } from '../../lib/utils'
 import { barReader, digitReader } from './decode'
 
 interface Props {
   onDetected: (code: string) => void
   onClose: () => void
+  continuous?: boolean // la caméra reste ouverte après une lecture
+  status?: string
+  tone?: 'ok' | 'error' | undefined // couleur du dernier scan
+  children?: ReactNode // panier et total, visibles pendant le scan
 }
 
 
@@ -16,7 +25,7 @@ function square(source: CanvasImageSource, width: number, height: number, canvas
   return true
 }
 
-export default function BarcodeScanner({ onDetected, onClose }: Props) {
+export default function BarcodeScanner({ onDetected, onClose, continuous, status, tone, children }: Props) {
   const video = useRef<HTMLVideoElement>(null)
   const callback = useRef(onDetected)
   const [error, setError] = useState('')
@@ -32,9 +41,16 @@ export default function BarcodeScanner({ onDetected, onClose }: Props) {
     let digits: Awaited<ReturnType<typeof digitReader>> | null = null
     const canvas = document.createElement('canvas')
     const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    let last = ''
+    let seen = 0
     const found = (code: string) => {
       if (stopped) return
-      stopped = true
+      // Un code resté devant la caméra n'est compté qu'une fois.
+      const same = code === last && Date.now() - seen < 1500
+      last = code
+      seen = Date.now()
+      if (same) return
+      if (!continuous) stopped = true
       navigator.vibrate?.(80)
       callback.current(code)
     }
@@ -53,7 +69,7 @@ export default function BarcodeScanner({ onDetected, onClose }: Props) {
       while (!stopped) {
         if (square(view, view.videoWidth, view.videoHeight, canvas)) {
           const code = await bars(canvas).catch(() => null)
-          if (code) return found(code)
+          if (code) { found(code); if (!continuous) return }
           // Après 3 s sans résultat, on lit aussi les chiffres (deux lectures identiques exigées).
           if (Date.now() - since > 3000 && !loading) {
             loading = true
@@ -74,7 +90,7 @@ export default function BarcodeScanner({ onDetected, onClose }: Props) {
       }
     }
 
-    start().catch((e: Error) => setError(`Caméra inaccessible (${e.name}). Autorisez la caméra, ou utilisez la photo ou la saisie.`))
+    start().catch((e: Error) => setError(`Caméra inaccessible (${e.name}). Autorisez la caméra, ou tapez le code.`))
 
     return () => {
       stopped = true
@@ -83,48 +99,29 @@ export default function BarcodeScanner({ onDetected, onClose }: Props) {
     }
   }, [])
 
-  async function fromPhoto(file: File | undefined) {
-    if (!file) return
-    setError('Lecture de la photo…')
-    try {
-      const image = await createImageBitmap(file)
-      const canvas = document.createElement('canvas')
-      const scale = Math.min(1, 1600 / Math.max(image.width, image.height))
-      canvas.width = image.width * scale
-      canvas.height = image.height * scale
-      canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height)
-      let code = await (await barReader())(canvas)
-      if (!code) {
-        const digits = await digitReader()
-        code = await digits.read(canvas).finally(digits.stop)
-      }
-      if (!code) throw new Error('illisible')
-      callback.current(code)
-    } catch {
-      setError('Code illisible sur la photo. Reprenez-la de plus près, bien éclairée.')
-    }
-  }
-
   return (
-    <div className="fixed inset-0 z-50 flex flex-col gap-2 bg-black p-4 text-white">
-      <p className="text-center">Placez le code-barres et ses chiffres dans le carré</p>
-      <div className="flex min-h-0 flex-1 items-center justify-center">
-        <div className="relative aspect-square w-full max-w-[min(100%,50vh)] overflow-hidden rounded-2xl border-4 border-emerald-400">
-          <video ref={video} muted playsInline autoPlay className="h-full w-full object-cover" />
-          <div className="pointer-events-none absolute inset-x-6 top-1/2 h-0.5 bg-red-500" />
+    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent aria-describedby={undefined}
+        className="flex h-dvh max-w-none flex-col gap-3 p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:h-[min(46rem,92dvh)] sm:max-w-md">
+        <DialogHeader className="text-left">
+          <DialogTitle>Scanner</DialogTitle>
+          <p className="text-[13px] text-muted-foreground">Placez le code-barres sur la ligne rouge.</p>
+        </DialogHeader>
+        {/* hauteur fixe : la caméra ne peut plus recouvrir le reste */}
+        <div className={cn('relative w-full shrink-0 overflow-hidden rounded-lg border-2 bg-brand transition-colors', children ? 'h-[26dvh]' : 'h-[45dvh]', tone === 'error' ? 'border-danger' : tone === 'ok' ? 'border-primary' : 'border-transparent')}>
+          <video ref={video} muted playsInline autoPlay className="absolute inset-0 h-full w-full object-cover" />
+          <div className="pointer-events-none absolute inset-x-8 top-1/2 h-0.5 bg-destructive" />
         </div>
-      </div>
-      {error && <p role="alert" className="text-center text-amber-300">{error}</p>}
-      <label className="rounded-xl border border-white py-3 text-center">
-        Prendre une photo du code
-        <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { void fromPhoto(e.target.files?.[0]); e.target.value = '' }} />
-      </label>
-      <div className="flex gap-2">
-        <input inputMode="numeric" placeholder="Ou tapez le code" className="min-w-0 flex-1 rounded-xl bg-white px-3 py-3 text-slate-900" value={manual} onChange={(e) => setManual(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (manual.trim()) callback.current(manual.trim()) } }} />
-        <button type="button" disabled={!manual.trim()} onClick={() => callback.current(manual.trim())} className="rounded-xl bg-emerald-600 px-5 disabled:opacity-50">OK</button>
-      </div>
-      <button type="button" onClick={onClose} className="rounded-xl bg-white py-3 font-semibold text-slate-900">Fermer</button>
-    </div>
+        {error && <Notice tone="warning">{error}</Notice>}
+        {status && <Notice tone={tone === 'ok' ? 'success' : tone === 'error' ? 'danger' : 'neutral'}><span className="font-medium">{status}</span></Notice>}
+        {children ?? <div className="flex-1" />}
+        <div className="flex gap-2">
+          <Input inputMode="numeric" aria-label="Code-barres" placeholder="Ou tapez le code" value={manual} onChange={(e) => setManual(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (manual.trim()) callback.current(manual.trim()) } }} />
+          <Button variant="outline" className="h-10" disabled={!manual.trim()} onClick={() => callback.current(manual.trim())}>OK</Button>
+          <Button className="h-10" onClick={onClose}>{continuous ? 'Terminer' : 'Fermer'}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }

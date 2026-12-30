@@ -1,4 +1,5 @@
 import type { EpicerieDB, Product } from '../../db/db'
+import { queue } from '../manage/actions'
 
 export interface ProductValues {
   name: string
@@ -12,13 +13,6 @@ export interface ProductValues {
 }
 
 const newId = () => crypto.randomUUID()
-
-const operation = (type: string, payload: Record<string, unknown>) => ({
-  op_id: newId(),
-  type,
-  payload,
-  error: null,
-})
 
 /** Enregistre localement et met en file d'attente dans la même transaction. */
 export async function saveProduct(db: EpicerieDB, values: ProductValues, existing: Product | null) {
@@ -43,29 +37,26 @@ export async function saveProduct(db: EpicerieDB, values: ProductValues, existin
     await db.products.put({ ...fields, quantity: values.quantity, deleted_at: null })
 
     const at = new Date().toISOString()
-    await db.outbox.add(
-      operation('upsert_product', {
+    await queue(db, 'upsert_product', {
         ...fields,
         ...(existing
-          ? {}
+          // Valeurs connues avant la modification : le serveur détecte ainsi les conflits.
+          ? { base: { name: existing.name, barcode: existing.barcode, purchase_price: existing.purchase_price, sale_price: existing.sale_price, min_stock: existing.min_stock, category_id: existing.category_id } }
           : { initial_quantity: values.quantity, lot_id: newId(), expiry_date: values.expiry_date || null }),
         at,
-      }),
-    )
+      })
 
     // Une quantité modifiée devient une correction de stock, visible dans l'historique.
     const difference: number = existing ? Math.round((values.quantity - existing.quantity) * 1000) / 1000 : 0
     if (difference !== 0) {
-      await db.outbox.add(
-        operation('stock_adjustment', {
+      await queue(db, 'stock_adjustment', {
           id: newId(),
           product_id: id,
           quantity: difference,
           reason_type: 'adjustment',
           new_lot_id: newId(),
           at,
-        }),
-      )
+        })
     }
   })
   return id
@@ -74,7 +65,7 @@ export async function saveProduct(db: EpicerieDB, values: ProductValues, existin
 export async function deleteProduct(db: EpicerieDB, id: string) {
   await db.transaction('rw', db.products, db.outbox, async () => {
     await db.products.update(id, { deleted_at: new Date().toISOString() })
-    await db.outbox.add(operation('delete_product', { id }))
+    await queue(db, 'delete_product', { id })
   })
 }
 
@@ -82,7 +73,7 @@ export async function addCategory(db: EpicerieDB, name: string): Promise<string>
   const id = newId()
   await db.transaction('rw', db.categories, db.outbox, async () => {
     await db.categories.add({ id, name: name.trim(), deleted_at: null })
-    await db.outbox.add(operation('upsert_category', { id, name: name.trim() }))
+    await queue(db, 'upsert_category', { id, name: name.trim() })
   })
   return id
 }
