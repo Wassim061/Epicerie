@@ -77,7 +77,7 @@ export default function Customers({ db }: { db: EpicerieDB }) {
             <TextField label="Nom" required autoComplete="off" value={form.last} error={error || undefined} onChange={(e) => { setForm({ ...form, last: e.target.value }); setError('') }} />
             <TextField label="Prénom" autoComplete="off" value={form.first} onChange={(e) => setForm({ ...form, first: e.target.value })} />
             <TextField label="Numéro de téléphone" type="tel" autoComplete="off" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-            {form.id && <Button variant="ghost" className="w-full text-danger hover:bg-danger-soft hover:text-danger" onClick={() => void remove(form.id)}><Trash2 />Supprimer ce client</Button>}
+            {form.id && <Button type="button" variant="ghost" className="w-full text-danger hover:bg-danger-soft hover:text-danger" onClick={() => void remove(form.id)}><Trash2 />Supprimer ce client</Button>}
           </form>
         </SidePanel>
       )}

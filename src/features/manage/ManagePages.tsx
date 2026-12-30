@@ -139,7 +139,7 @@ export function StockPage({ db }: { db: EpicerieDB }) {
               <legend className="mb-1.5 text-sm leading-none font-medium">Type de mouvement</legend>
               <div className="grid grid-cols-2 gap-2">
                 {([['purchase', 'Entrée'], ['adjustment', 'Correction (+/−)'], ['damaged', 'Abîmé'], ['lost', 'Perdu'], ['expired', 'Périmé']] as const).map(([id, label]) => (
-                  <Button key={id} variant="outline" aria-pressed={f.type === id} className={f.type === id ? 'border-primary bg-accent text-accent-foreground ring-1 ring-primary' : 'font-normal'} onClick={() => set('type', id)}>{label}</Button>
+                  <Button type="button" key={id} variant="outline" aria-pressed={f.type === id} className={f.type === id ? 'border-primary bg-accent text-accent-foreground ring-1 ring-primary' : 'font-normal'} onClick={() => set('type', id)}>{label}</Button>
                 ))}
               </div>
             </fieldset>

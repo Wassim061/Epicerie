@@ -45,7 +45,7 @@ const values = { name: 'Lait', barcode: '6130001', category_id: null, purchase_p
 beforeAll(async () => {
   server.pg = new PGlite()
   await server.pg.exec(`create schema auth; create role anon; create role authenticated;
-    create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, created_at timestamptz default now(), last_sign_in_at timestamptz);
+    create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, created_at timestamptz default now(), last_sign_in_at timestamptz, raw_user_meta_data jsonb);
     create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('app.uid', true), '')::uuid $$;`)
   for (const f of readdirSync('supabase/migrations').sort()) await server.pg.exec(readFileSync(`supabase/migrations/${f}`, 'utf8'))
   for (const u of [B, A]) {

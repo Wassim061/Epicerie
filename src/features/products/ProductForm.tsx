@@ -140,7 +140,7 @@ export default function ProductForm({ db, product, initialBarcode, initialItem, 
             <div className="flex items-end gap-2">
               <TextField label="Chercher dans le catalogue" className="flex-1" placeholder="Nom du produit" value={query} onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void search() } }} />
-              <Button variant="outline" className="h-10" onClick={() => void search()}>Chercher</Button>
+              <Button type="button" variant="outline" className="h-10" onClick={() => void search()}>Chercher</Button>
             </div>
             {results.length > 0 && (
               <ul className="max-h-56 divide-y overflow-y-auto rounded-md border bg-card">
@@ -161,7 +161,7 @@ export default function ProductForm({ db, product, initialBarcode, initialItem, 
           <TextField label="Nom" required maxLength={120} value={name} error={message === ERRORS.name ? message : undefined} onChange={(e) => { setName(e.target.value); setMessage('') }} />
           <div className="flex items-end gap-2">
             <TextField label="Code-barres" data-barcode className="flex-1" inputMode="numeric" value={barcode} onChange={(e) => setBarcode(e.target.value)} />
-            <Button variant="outline" className="h-10" onClick={() => setScanning(true)}><ScanBarcode />Scanner</Button>
+            <Button type="button" variant="outline" className="h-10" onClick={() => setScanning(true)}><ScanBarcode />Scanner</Button>
           </div>
         </div>
         <div className="space-y-2">
@@ -183,11 +183,11 @@ export default function ProductForm({ db, product, initialBarcode, initialItem, 
             <Segmented label="Type de perte" options={[['damaged', 'Abîmé'], ['lost', 'Perdu'], ['expired', 'Périmé']] as const} value={lossType} onChange={setLossType} />
             <div className="flex items-end gap-2">
               <TextField label="Quantité perdue" className="flex-1" inputMode="decimal" value={lossQuantity} onChange={(e) => setLossQuantity(e.target.value)} />
-              <Button variant="outline" className="h-10" onClick={() => void declare()}>Enregistrer la perte</Button>
+              <Button type="button" variant="outline" className="h-10" onClick={() => void declare()}>Enregistrer la perte</Button>
             </div>
           </fieldset>
         )}
-        {product && <Button variant="ghost" className="w-full text-danger hover:bg-danger-soft hover:text-danger" onClick={() => void remove()}><Trash2 />Supprimer le produit</Button>}
+        {product && <Button type="button" variant="ghost" className="w-full text-danger hover:bg-danger-soft hover:text-danger" onClick={() => void remove()}><Trash2 />Supprimer le produit</Button>}
       </form>
       {scanning && (
         <Suspense fallback={null}>

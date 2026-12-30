@@ -129,12 +129,13 @@ function NewPurchase({ db }: { db: EpicerieDB }) {
         <form onSubmit={addLine} noValidate className="space-y-4">
           <div>
             <Field label="Produit" required>{(ids) => <ProductPicker {...ids} products={products} value={productId} onChange={(id) => choose(products.find((p) => p.id === id))} />}</Field>
-            <Button variant="link" size="sm" className="mt-1 px-0" onClick={() => setCreating('')}><PackagePlus />Le produit n’existe pas encore</Button>
+            <Button type="button" variant="link" size="sm" className="mt-1 px-0" onClick={() => setCreating('')}><PackagePlus />Le produit n’existe pas encore</Button>
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
             <TextField label="Quantité" required inputMode="decimal" value={quantity} error={quantity && !amount ? 'Quantité invalide' : undefined} onChange={(e) => setQuantity(e.target.value)} />
             <TextField label="Prix d’achat unitaire" required suffix="DA" inputMode="decimal" value={cost} error={cost && price === null ? 'Prix invalide' : undefined} onChange={(e) => setCost(e.target.value)} />
             <TextField label="Date d’expiration" type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+            {expiry && <Button type="button" variant="ghost" onClick={() => setExpiry('')}>✕ Retirer la date</Button>}
           </div>
           {message && <Notice tone="danger">{message}</Notice>}
           <Button type="submit" variant="outline"><Plus />Ajouter un autre produit</Button>

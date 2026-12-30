@@ -40,7 +40,7 @@ export function PasswordField({ label, value, onChange, isNew, error }: { label:
       {(ids) => (
         <div className="relative">
           <Input {...ids} type={visible ? 'text' : 'password'} required minLength={isNew ? 8 : undefined} autoComplete={isNew ? 'new-password' : 'current-password'} className="pr-11" value={value} onChange={(e) => onChange(e.target.value)} />
-          <Button variant="ghost" size="icon-sm" className="absolute inset-y-0 right-1 my-auto text-muted-foreground" aria-label={visible ? 'Masquer la saisie' : 'Afficher la saisie'} aria-pressed={visible} onClick={() => setVisible(!visible)}>{visible ? <EyeOff /> : <Eye />}</Button>
+          <Button type="button" variant="ghost" size="icon-sm" className="absolute inset-y-0 right-1 my-auto text-muted-foreground" aria-label={visible ? 'Masquer la saisie' : 'Afficher la saisie'} aria-pressed={visible} onClick={() => setVisible(!visible)}>{visible ? <EyeOff /> : <Eye />}</Button>
         </div>
       )}
     </Field>

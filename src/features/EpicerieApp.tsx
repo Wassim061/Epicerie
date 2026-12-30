@@ -1,3 +1,4 @@
+import Help from './help/Help'
 import { useState } from 'react'
 import { ConfirmHost } from '../components/shop/confirm'
 import Logo from '../components/shop/Logo'
@@ -53,7 +54,8 @@ export default function App() {
   return (
     <>
       {/* key : un changement de compte repart d'un écran vierge. */}
-      {identity ? <AccountGate key={identity.userId} userId={identity.userId}><Home identity={identity} /></AccountGate> : <AuthScreen />}
+      {identity ? <AccountGate key={`gate-${identity.userId}`} userId={identity.userId}><Home identity={identity} /></AccountGate> : <AuthScreen />}
+      {identity && <Help key={`help-${identity.userId}`} userId={identity.userId} />}
       <ConfirmHost />
     </>
   )

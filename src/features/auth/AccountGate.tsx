@@ -1,3 +1,4 @@
+import { confirmAction } from '../../components/shop/confirm'
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Notice, TextField } from '../../components/shop/kit'
 import { Button } from '../../components/ui/button'
@@ -49,7 +50,7 @@ export default function AccountGate({ userId, children }: { userId: string; chil
   // Sans licence enregistrée (données effacées) : une connexion est nécessaire.
   if (!license && navigator.onLine) return children
   const { state, daysLeft } = license ? evaluate(license, Date.now()) : { state: 'verify' as const, daysLeft: null }
-  const signOut = <Button variant="ghost" className="w-full" onClick={() => void supabase.auth.signOut()}>Se déconnecter</Button>
+  const signOut = <Button type="button" variant="ghost" className="w-full" onClick={() => void (async () => { if (await confirmAction({ title: 'Se déconnecter ?', description: 'Il faudra Internet pour vous reconnecter.', action: 'Se déconnecter' })) await supabase.auth.signOut() })()}>Se déconnecter</Button>
 
   if (state === 'ok' && license?.account.needs_phone && navigator.onLine) {
     return (

@@ -2,7 +2,7 @@
 
 ## Ordre
 1. Sauvegarder la base Supabase.
-2. SQL Editor : exécuter dans l'ordre les fichiers de `supabase/migrations` pas encore appliqués (jusqu'à 015). Chacun une seule fois.
+2. SQL Editor : exécuter dans l'ordre les fichiers de `supabase/migrations` pas encore appliqués (jusqu'à 016). Chacun une seule fois.
 3. Variables d'hébergement : `VITE_SUPABASE_URL` et `VITE_SUPABASE_PUBLISHABLE_KEY` (jamais la clé `service_role`).
 4. `npm ci && npm test && npm run build`, puis déployer (HTTPS obligatoire).
 

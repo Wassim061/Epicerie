@@ -1,3 +1,4 @@
+import NewCredit from './NewCredit'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { BookUser } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
@@ -53,6 +54,7 @@ export default function CreditPage({ db }: { db: EpicerieDB }) {
         <Stat label="Reste à encaisser" value={formatMoney(owed)} tone={owed ? 'warning' : 'neutral'} hint={owing ? `${owing} client${owing > 1 ? 's' : ''} avec une dette` : 'Aucune dette'} />
         <Stat label="Déjà remboursé" value={formatMoney(accounts.reduce((n, c) => n + c.paid, 0))} />
       </StatBand>
+      <NewCredit db={db} />
       <Segmented label="Crédit" className="sm:w-fit" options={[['due', 'À encaisser'], ['done', 'Soldés'], ['customers', 'Clients']] as const} value={tab} onChange={(t) => { setTab(t); setSearch('') }} />
 
       {tab === 'customers' ? <Customers db={db} /> : (
@@ -87,7 +89,7 @@ export default function CreditPage({ db }: { db: EpicerieDB }) {
               <form noValidate className="space-y-2" onSubmit={(e) => void repay(e, client.id, client.debt)}>
                 <TextField label="Montant remboursé" suffix="DA" inputMode="decimal" value={amount} error={error || undefined} onChange={(e) => setAmount(e.target.value)} />
                 <div className="flex gap-2">
-                  <Button variant="outline" className="flex-1" onClick={() => setAmount(toInput(client.debt / 100))}>Toute la dette</Button>
+                  <Button type="button" variant="outline" className="flex-1" onClick={() => setAmount(toInput(client.debt / 100))}>Toute la dette</Button>
                   <Button type="submit" className="flex-1">Encaisser</Button>
                 </div>
               </form>
